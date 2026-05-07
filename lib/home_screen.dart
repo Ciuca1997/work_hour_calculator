@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:work_hour_calculator/punch.dart';
@@ -16,6 +18,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Punch> _allPunches = [];
   bool _isLoading = true;
+  Timer? _clockTimer;
 
   DateTime _selectedDay = DateTime.now();
 
@@ -24,6 +27,15 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _selectedDay = _dateOnly(DateTime.now());
     _loadPunches();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_isSelectedDayToday) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadPunches() async {
