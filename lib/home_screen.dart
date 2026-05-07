@@ -3,8 +3,14 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:work_hour_calculator/punch.dart';
+import 'package:work_hour_calculator/day_options.dart';
+import 'package:work_hour_calculator/day_options_storage_service.dart';
 import 'package:work_hour_calculator/punch_storage_service.dart';
+import 'package:work_hour_calculator/settings_storage_service.dart';
+import 'package:work_hour_calculator/work_settings.dart';
 import 'history_screen.dart';
+import 'settings_screen.dart';
+import 'stats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,10 +21,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final PunchStorageService _storageService = PunchStorageService();
+  final SettingsStorageService _settingsService = SettingsStorageService();
+  final DayOptionsStorageService _dayOptionsService = DayOptionsStorageService();
 
   List<Punch> _allPunches = [];
   bool _isLoading = true;
   Timer? _clockTimer;
+  WorkSettings _settings = const WorkSettings();
+  DayOptions _dayOptions = const DayOptions();
 
   DateTime _selectedDay = DateTime.now();
 
@@ -26,9 +36,58 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _selectedDay = _dateOnly(DateTime.now());
-    _loadPunches();
+    _loadData();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isSelectedDayToday) setState(() {});
+    });
+  }
+
+  Future<void> _loadData() async {
+    await Future.wait([_loadPunches(), _loadSettings(), _loadDayOptions()]);
+  }
+
+  Future<void> _loadSettings() async {
+    final settings = await _settingsService.getSettings();
+    if (!mounted) return;
+    setState(() {
+      _settings = settings;
+    });
+  }
+
+  Future<void> _loadDayOptions() async {
+    final options = await _dayOptionsService.getOptionsForDay(
+      _selectedDay,
+      settings: _settings,
+    );
+    if (!mounted) return;
+    setState(() {
+      _dayOptions = options;
+    });
+  }
+
+  Future<void> _setSmartWorking(bool value) async {
+    final updated = value
+        ? _dayOptions.copyWith(smartWorking: true, lunchBreakEnabled: false)
+        : _dayOptions.copyWith(smartWorking: false);
+    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
+    setState(() {
+      _dayOptions = updated;
+    });
+  }
+
+  Future<void> _setLunchBreak(bool value) async {
+    final updated = _dayOptions.copyWith(lunchBreakEnabled: value);
+    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
+    setState(() {
+      _dayOptions = updated;
+    });
+  }
+
+  Future<void> _setHoliday(bool value) async {
+    final updated = _dayOptions.copyWith(holiday: value);
+    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
+    setState(() {
+      _dayOptions = updated;
     });
   }
 
@@ -166,6 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
       initialDate: _selectedDay.isAfter(today) ? today : _selectedDay,
       firstDate: DateTime(2020),
       lastDate: today,
+      selectableDayPredicate: (date) => _settings.isWorkingDay(date),
     );
 
     if (selectedDate == null) {
@@ -175,17 +235,28 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _selectedDay = _dateOnly(selectedDate);
     });
+    _loadDayOptions();
   }
 
   void _goToPreviousDay() {
     setState(() {
       _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
     });
+    // Skip non-working days backwards
+    while (!_settings.isWorkingDay(_selectedDay)) {
+      _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
+    }
+    _loadDayOptions();
   }
 
   void _goToNextDay() {
     final today = _dateOnly(DateTime.now());
-    final nextDay = _dateOnly(_selectedDay.add(const Duration(days: 1)));
+    var nextDay = _dateOnly(_selectedDay.add(const Duration(days: 1)));
+
+    // Skip non-working days forwards
+    while (!_settings.isWorkingDay(nextDay) && !nextDay.isAfter(today)) {
+      nextDay = _dateOnly(nextDay.add(const Duration(days: 1)));
+    }
 
     if (nextDay.isAfter(today)) {
       return;
@@ -194,6 +265,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _selectedDay = nextDay;
     });
+    _loadDayOptions();
   }
 
   Future<void> _registerPunch() async {
@@ -423,9 +495,105 @@ class _HomeScreenState extends State<HomeScreen> {
     return total;
   }
 
+  /// Total gap time between uscita→entrata pairs (actual break taken).
+  Duration _calculateBreaksTaken() {
+    final punches = _selectedDayPunches;
+    Duration total = Duration.zero;
+
+    for (int i = 0; i < punches.length - 1; i++) {
+      if (punches[i].type == PunchType.uscita &&
+          punches[i + 1].type == PunchType.entrata) {
+        total += punches[i + 1].timestamp.difference(punches[i].timestamp);
+      }
+    }
+
+    return total;
+  }
+
+  /// When lunch break is enabled, enforce the minimum lunch deduction.
+  /// If actual breaks < min lunch, deduct the difference from worked hours.
+  Duration get _lunchDeduction {
+    if (!_dayOptions.lunchBreakEnabled || _dayOptions.smartWorking) {
+      return Duration.zero;
+    }
+
+    final minLunch = Duration(minutes: _settings.minLunchBreakMinutes);
+    final breaksTaken = _calculateBreaksTaken();
+
+    if (breaksTaken >= minLunch) {
+      return Duration.zero;
+    }
+
+    return minLunch - breaksTaken;
+  }
+
+  Duration get _effectiveWorkedDuration {
+    if (_dayOptions.holiday) return Duration.zero;
+    if (_dayOptions.smartWorking) {
+      return _expectedWorkDuration;
+    }
+    final worked = _calculateWorkedDuration();
+    final deduction = _lunchDeduction;
+    final net = worked - deduction;
+    return net.isNegative ? Duration.zero : net;
+  }
+
+  Duration get _expectedWorkDuration {
+    if (_dayOptions.holiday) return Duration.zero;
+    return _settings.workDurationFor(_selectedDay);
+  }
+
+  Duration get _remainingDuration {
+    final worked = _effectiveWorkedDuration;
+    final expected = _expectedWorkDuration;
+    final remaining = expected - worked;
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  Duration get _excessDuration {
+    final worked = _effectiveWorkedDuration;
+    final expected = _expectedWorkDuration;
+    final excess = worked - expected;
+    return excess.isNegative ? Duration.zero : excess;
+  }
+
+  bool get _isSelectedDayWorkingDay {
+    return _settings.isWorkingDay(_selectedDay);
+  }
+
   bool get _hasOpenPunch {
     final lastPunch = _lastPunchOfSelectedDay;
     return lastPunch != null && lastPunch.type == PunchType.entrata;
+  }
+
+  /// Calculate the suggested exit time to complete the day.
+  /// Returns null if there's no open punch or it's not a working day.
+  DateTime? get _suggestedExitTime {
+    if (!_hasOpenPunch || !_isSelectedDayWorkingDay || _dayOptions.smartWorking) {
+      return null;
+    }
+
+    final lastPunch = _lastPunchOfSelectedDay!;
+    final expected = _expectedWorkDuration;
+    final closedWork = _calculateWorkedDuration();
+    final breaksTaken = _calculateBreaksTaken();
+    final needed = expected - closedWork;
+
+    if (needed <= Duration.zero) {
+      return null;
+    }
+
+    // If lunch is enabled and breaks taken so far are less than the minimum,
+    // add the remaining lunch time the user still needs to take.
+    Duration lunchToAdd = Duration.zero;
+    if (_dayOptions.lunchBreakEnabled) {
+      final minLunch = Duration(minutes: _settings.minLunchBreakMinutes);
+      if (breaksTaken < minLunch) {
+        lunchToAdd = minLunch - breaksTaken;
+      }
+    }
+
+    return lastPunch.timestamp.add(needed + lunchToAdd);
   }
 
   Future<void> _deletePunch(String id) async {
@@ -439,6 +607,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final year = dateTime.year.toString();
 
     return '$day/$month/$year';
+  }
+
+  String _dayName(int weekday) {
+    const names = {
+      1: 'Lunedì',
+      2: 'Martedì',
+      3: 'Mercoledì',
+      4: 'Giovedì',
+      5: 'Venerdì',
+      6: 'Sabato',
+      7: 'Domenica',
+    };
+    return names[weekday] ?? '';
   }
 
   String _formatTime(DateTime dateTime) {
@@ -469,6 +650,23 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Timbrature Badge'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.settings),
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+              await _loadSettings();
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.bar_chart),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const StatsScreen()),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.history),
             onPressed: () async {
               await Navigator.of(
@@ -487,23 +685,31 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 children: [
                   _buildDaySelector(),
-                  const SizedBox(height: 16),
-                  _buildWorkedDurationCard(),
-                  _buildActionButtons(),
-                  if (!_hasAnyValidTimeAvailable)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Non ci sono orari validi disponibili per aggiungere una nuova timbratura.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.red.shade700,
-                          fontSize: 13,
-                        ),
-                      ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        _buildSwitches(),
+                        const SizedBox(height: 12),
+                        _buildWorkedDurationCard(),
+                        _buildActionButtons(),
+                        if (!_hasAnyValidTimeAvailable)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              'Non ci sono orari validi disponibili per aggiungere una nuova timbratura.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.red.shade700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 20),
+                        _buildPunchList(),
+                      ],
                     ),
-                  const SizedBox(height: 20),
-                  _buildPunchList(),
+                  ),
                 ],
               ),
             ),
@@ -528,9 +734,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     children: [
-                      const Text(
-                        'Giorno selezionato',
-                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      Text(
+                        _dayName(_selectedDay.weekday),
+                        style: const TextStyle(fontSize: 13, color: Colors.grey),
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -552,8 +758,63 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildSwitches() {
+    // Build a summary for the collapsed state
+    final List<String> activeOptions = [];
+    if (_dayOptions.holiday) activeOptions.add('Festivo');
+    if (_dayOptions.smartWorking) activeOptions.add('Smart Working');
+    if (_dayOptions.lunchBreakEnabled && !_dayOptions.smartWorking && !_dayOptions.holiday) {
+      activeOptions.add('Pausa pranzo');
+    }
+    final subtitle = activeOptions.isEmpty ? 'Nessuna opzione attiva' : activeOptions.join(' • ');
+
+    return Card(
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: const Icon(Icons.tune),
+        title: const Text('Opzioni giornata'),
+        subtitle: Text(subtitle, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+        children: [
+          SwitchListTile(
+            title: const Text('Festivo / Ferie'),
+            subtitle: const Text('Escludi questo giorno dai calcoli'),
+            secondary: const Icon(Icons.beach_access),
+            value: _dayOptions.holiday,
+            onChanged: (value) => _setHoliday(value),
+          ),
+          SwitchListTile(
+            title: const Text('Smart Working'),
+            subtitle: const Text('Imposta automaticamente le ore lavorative'),
+            secondary: const Icon(Icons.home_work),
+            value: _dayOptions.smartWorking,
+            onChanged: _dayOptions.holiday
+                ? null
+                : (value) => _setSmartWorking(value),
+          ),
+          SwitchListTile(
+            title: const Text('Pausa pranzo'),
+            subtitle: Text(
+              _dayOptions.smartWorking
+                  ? 'Disabilitata in smart working'
+                  : 'Includi la pausa pranzo nel calcolo',
+            ),
+            secondary: const Icon(Icons.restaurant),
+            value: _dayOptions.lunchBreakEnabled,
+            onChanged: _dayOptions.smartWorking || _dayOptions.holiday
+                ? null
+                : (value) => _setLunchBreak(value),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildWorkedDurationCard() {
-    final workedDuration = _calculateWorkedDuration();
+    final workedDuration = _effectiveWorkedDuration;
+    final remaining = _remainingDuration;
+    final excess = _excessDuration;
+    final expected = _expectedWorkDuration;
 
     return Card(
       child: Padding(
@@ -571,13 +832,82 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 4),
-                  Text(_formatDuration(workedDuration)),
-                  if (_hasOpenPunch)
+                  Text(
+                    '${_formatDuration(workedDuration)} / ${_formatDuration(expected)}',
+                  ),
+                  if (_dayOptions.smartWorking)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Smart Working attivo',
+                        style: TextStyle(color: Colors.blue),
+                      ),
+                    ),
+                  if (!_dayOptions.smartWorking && _isSelectedDayWorkingDay && remaining > Duration.zero)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Rimanente: ${_formatDuration(remaining)}',
+                        style: TextStyle(color: Colors.blue.shade700),
+                      ),
+                    ),
+                  if (!_dayOptions.smartWorking && _isSelectedDayWorkingDay && excess > Duration.zero)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Straordinario: +${_formatDuration(excess)}',
+                        style: TextStyle(color: Colors.purple.shade700),
+                      ),
+                    ),
+                  if (!_dayOptions.smartWorking && _isSelectedDayWorkingDay && remaining == Duration.zero && excess == Duration.zero)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Giornata completata ✓',
+                        style: TextStyle(color: Colors.green),
+                      ),
+                    ),
+                  if (!_isSelectedDayWorkingDay)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Giorno non lavorativo',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  if (_hasOpenPunch && !_dayOptions.smartWorking)
                     const Padding(
                       padding: EdgeInsets.only(top: 4),
                       child: Text(
                         'Timbratura aperta',
                         style: TextStyle(color: Colors.orange),
+                      ),
+                    ),
+                  if (_hasOpenPunch && !_dayOptions.smartWorking && _suggestedExitTime != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Uscita suggerita: ${_formatTime(_suggestedExitTime!)}',
+                        style: TextStyle(
+                          color: Colors.teal.shade700,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  if (_dayOptions.lunchBreakEnabled && !_dayOptions.smartWorking && _lunchDeduction > Duration.zero)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Deduzione pausa pranzo: -${_formatDuration(_lunchDeduction)}',
+                        style: TextStyle(color: Colors.red.shade400),
+                      ),
+                    ),
+                  if (_dayOptions.lunchBreakEnabled && !_dayOptions.smartWorking && _lunchDeduction == Duration.zero && _calculateBreaksTaken() > Duration.zero)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Pausa pranzo: ${_formatDuration(_calculateBreaksTaken())}',
+                        style: TextStyle(color: Colors.grey.shade600),
                       ),
                     ),
                 ],
@@ -590,6 +920,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildActionButtons() {
+    if (_dayOptions.smartWorking) {
+      return const SizedBox.shrink();
+    }
+
     final buttonStyle = ElevatedButton.styleFrom(
       backgroundColor: _buttonColor,
       disabledBackgroundColor: Colors.grey.shade300,
@@ -633,32 +967,48 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildPunchList() {
     final dailyPunches = _selectedDayPunches;
 
-    return Expanded(
-      child: dailyPunches.isEmpty
-          ? const Center(
-              child: Text('Nessuna timbratura per questo giorno'),
-            )
-          : ListView.separated(
-              itemCount: dailyPunches.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final punch = dailyPunches[index];
-                final isEntry = punch.type == PunchType.entrata;
+    if (dailyPunches.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: Text('Nessuna timbratura per questo giorno'),
+        ),
+      );
+    }
 
-                return ListTile(
-                  leading: Icon(
-                    isEntry ? Icons.login : Icons.logout,
-                    color: isEntry ? Colors.green : Colors.red,
-                  ),
-                  title: Text(isEntry ? 'Entrata' : 'Uscita'),
-                  subtitle: Text(_formatTime(punch.timestamp)),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _deletePunch(punch.id),
-                  ),
-                );
-              },
+    return Card(
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(
+              children: [
+                Icon(Icons.list, size: 20),
+                SizedBox(width: 8),
+                Text(
+                  'Timbrature',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ],
             ),
+          ),
+          ...dailyPunches.map((punch) {
+            final isEntry = punch.type == PunchType.entrata;
+            return ListTile(
+              leading: Icon(
+                isEntry ? Icons.login : Icons.logout,
+                color: isEntry ? Colors.green : Colors.red,
+              ),
+              title: Text(isEntry ? 'Entrata' : 'Uscita'),
+              subtitle: Text(_formatTime(punch.timestamp)),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _deletePunch(punch.id),
+              ),
+            );
+          }),
+        ],
+      ),
     );
   }
 }
