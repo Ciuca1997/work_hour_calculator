@@ -40,11 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   DateTime _dateOnly(DateTime dateTime) {
-    return DateTime(
-      dateTime.year,
-      dateTime.month,
-      dateTime.day,
-    );
+    return DateTime(dateTime.year, dateTime.month, dateTime.day);
   }
 
   bool _isSameDay(DateTime a, DateTime b) {
@@ -100,9 +96,12 @@ class _HomeScreenState extends State<HomeScreen> {
         : 'Aggiungi Uscita';
   }
 
-  String get _quickPunchButtonText{
-    String time = "${TimeOfDay.now().hour}:${TimeOfDay.now().minute}";
-    return"Timbratura rapida(${_nextPunchType == PunchType.entrata ? "Entrata" : "Uscita"} - $time)";
+  String get _quickPunchButtonText {
+    final now = TimeOfDay.now();
+    final hour = now.hour.toString().padLeft(2, '0');
+    final minute = now.minute.toString().padLeft(2, '0');
+    final type = _nextPunchType == PunchType.entrata ? 'Entrata' : 'Uscita';
+    return 'Timbratura rapida ($type - $hour:$minute)';
   }
 
   IconData get _buttonIcon {
@@ -133,10 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final now = DateTime.now();
 
-    return TimeOfDay(
-      hour: now.hour,
-      minute: now.minute,
-    );
+    return TimeOfDay(hour: now.hour, minute: now.minute);
   }
 
   bool get _hasAnyValidTimeAvailable {
@@ -171,17 +167,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _goToPreviousDay() {
     setState(() {
-      _selectedDay = _dateOnly(
-        _selectedDay.subtract(const Duration(days: 1)),
-      );
+      _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
     });
   }
 
   void _goToNextDay() {
     final today = _dateOnly(DateTime.now());
-    final nextDay = _dateOnly(
-      _selectedDay.add(const Duration(days: 1)),
-    );
+    final nextDay = _dateOnly(_selectedDay.add(const Duration(days: 1)));
 
     if (nextDay.isAfter(today)) {
       return;
@@ -262,35 +254,18 @@ class _HomeScreenState extends State<HomeScreen> {
       selectedTime.minute,
     );
 
-    final punch = Punch(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      type: _nextPunchType,
-      timestamp: selectedDateTime,
-    );
-
-    await _storageService.savePunch(punch);
-    await _loadPunches();
-
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          punch.type == PunchType.entrata
-              ? 'Timbratura di entrata registrata'
-              : 'Timbratura di uscita registrata',
-        ),
-      ),
-    );
+    await _savePunchAndNotify(selectedDateTime);
   }
 
-  Future<void> _quickRegisterPunch() async{
-    final selectedDateTime = DateTime.now();
+  Future<void> _quickRegisterPunch() async {
+    await _savePunchAndNotify(DateTime.now());
+  }
 
+  Future<void> _savePunchAndNotify(DateTime timestamp) async {
     final punch = Punch(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       type: _nextPunchType,
-      timestamp: selectedDateTime,
+      timestamp: timestamp,
     );
 
     await _storageService.savePunch(punch);
@@ -313,163 +288,18 @@ class _HomeScreenState extends State<HomeScreen> {
     required TimeOfDay initialTime,
     required TimeOfDay? minTime,
     required TimeOfDay? maxTime,
-  }) async {
-    int selectedHour = initialTime.hour;
-    int selectedMinute = initialTime.minute;
-
+  }) {
     return showModalBottomSheet<TimeOfDay>(
       context: context,
       isScrollControlled: true,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final selectedTime = TimeOfDay(
-              hour: selectedHour,
-              minute: selectedMinute,
-            );
-
-            final isValid = _isTimeValid(
-              selectedTime: selectedTime,
-              minTime: minTime,
-              maxTime: maxTime,
-            );
-
-            final validationMessage = _getTimeValidationMessage(
-              selectedTime: selectedTime,
-              minTime: minTime,
-              maxTime: maxTime,
-            );
-
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade400,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Seleziona orario',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _formatDate(_selectedDay),
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 180,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: CupertinoPicker(
-                              scrollController: FixedExtentScrollController(
-                                initialItem: selectedHour,
-                              ),
-                              itemExtent: 44,
-                              onSelectedItemChanged: (value) {
-                                setModalState(() {
-                                  selectedHour = value;
-                                });
-                              },
-                              children: List.generate(24, (index) {
-                                return Center(
-                                  child: Text(
-                                    index.toString().padLeft(2, '0'),
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
-                                );
-                              }),
-                            ),
-                          ),
-                          const Text(
-                            ':',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Expanded(
-                            child: CupertinoPicker(
-                              scrollController: FixedExtentScrollController(
-                                initialItem: selectedMinute,
-                              ),
-                              itemExtent: 44,
-                              onSelectedItemChanged: (value) {
-                                setModalState(() {
-                                  selectedMinute = value;
-                                });
-                              },
-                              children: List.generate(60, (index) {
-                                return Center(
-                                  child: Text(
-                                    index.toString().padLeft(2, '0'),
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
-                                );
-                              }),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (validationMessage != null)
-                      Text(
-                        validationMessage,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: isValid ? Colors.grey.shade600 : Colors.red,
-                          fontWeight:
-                              isValid ? FontWeight.normal : FontWeight.w600,
-                        ),
-                      ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                            },
-                            child: const Text('Annulla'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: isValid
-                                ? () {
-                                    Navigator.of(context).pop(
-                                      TimeOfDay(
-                                        hour: selectedHour,
-                                        minute: selectedMinute,
-                                      ),
-                                    );
-                                  }
-                                : null,
-                            child: const Text('Conferma'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _WheelTimePicker(
+        initialTime: initialTime,
+        minTime: minTime,
+        maxTime: maxTime,
+        dateLabel: _formatDate(_selectedDay),
+        isTimeValid: _isTimeValid,
+        getTimeValidationMessage: _getTimeValidationMessage,
+      ),
     );
   }
 
@@ -489,9 +319,7 @@ class _HomeScreenState extends State<HomeScreen> {
         minTime.minute,
       );
 
-      final nextMinute = lastPunchDateTime.add(
-        const Duration(minutes: 1),
-      );
+      final nextMinute = lastPunchDateTime.add(const Duration(minutes: 1));
 
       suggestedTime = TimeOfDay(
         hour: nextMinute.hour,
@@ -504,8 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (maxTime != null &&
-        _timeOfDayToMinutes(suggestedTime) >
-            _timeOfDayToMinutes(maxTime)) {
+        _timeOfDayToMinutes(suggestedTime) > _timeOfDayToMinutes(maxTime)) {
       suggestedTime = maxTime;
     }
 
@@ -625,9 +452,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dailyPunches = _selectedDayPunches;
-    final workedDuration = _calculateWorkedDuration();
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Timbrature Badge'),
@@ -635,11 +459,9 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: const Icon(Icons.history),
             onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const HistoryScreen(),
-                ),
-              );
+              await Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const HistoryScreen()));
 
               await _loadPunches();
             },
@@ -647,139 +469,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
+          ? const Center(child: CircularProgressIndicator())
           : Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            onPressed: _goToPreviousDay,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          Expanded(
-                            child: InkWell(
-                              onTap: _selectDay,
-                              borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  children: [
-                                    const Text(
-                                      'Giorno selezionato',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.grey,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _formatDate(_selectedDay),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _canGoToNextDay ? _goToNextDay : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  _buildDaySelector(),
                   const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.schedule),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Totale lavorato',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(_formatDuration(workedDuration)),
-                                if (_hasOpenPunch)
-                                  const Padding(
-                                    padding: EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      'Timbratura aperta',
-                                      style: TextStyle(
-                                        color: Colors.orange,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: ElevatedButton.icon(
-                      onPressed: _hasAnyValidTimeAvailable
-                          ? _registerPunch
-                          : null,
-                      icon: Icon(_buttonIcon),
-                      label: Text(
-                        _buttonText,
-                        style: const TextStyle(fontSize: 18),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _buttonColor,
-                        disabledBackgroundColor: Colors.grey.shade300,
-                        foregroundColor: Colors.white,
-                        disabledForegroundColor: Colors.grey.shade600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: ElevatedButton.icon(
-                      onPressed: _hasAnyValidTimeAvailable
-                          ? _quickRegisterPunch
-                          : null,
-                      icon: Icon(_buttonIcon),
-                      label: Text(
-                        _quickPunchButtonText,
-                        style: const TextStyle(fontSize: 18),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _buttonColor,
-                        disabledBackgroundColor: Colors.grey.shade300,
-                        foregroundColor: Colors.white,
-                        disabledForegroundColor: Colors.grey.shade600,
-                      ),
-                    ),
-                  ),
+                  _buildWorkedDurationCard(),
+                  _buildActionButtons(),
                   if (!_hasAnyValidTimeAvailable)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -793,44 +491,326 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   const SizedBox(height: 20),
-                  Expanded(
-                    child: dailyPunches.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'Nessuna timbratura per questo giorno',
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: dailyPunches.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1),
-                            itemBuilder: (context, index) {
-                              final punch = dailyPunches[index];
-                              final isEntry =
-                                  punch.type == PunchType.entrata;
+                  _buildPunchList(),
+                ],
+              ),
+            ),
+    );
+  }
 
-                              return ListTile(
-                                leading: Icon(
-                                  isEntry ? Icons.login : Icons.logout,
-                                  color: isEntry ? Colors.green : Colors.red,
-                                ),
-                                title: Text(
-                                  isEntry ? 'Entrata' : 'Uscita',
-                                ),
-                                subtitle: Text(
-                                  _formatTime(punch.timestamp),
-                                ),
-                                trailing: IconButton(
-                                  icon: const Icon(Icons.delete_outline),
-                                  onPressed: () => _deletePunch(punch.id),
-                                ),
-                              );
-                            },
+  Widget _buildDaySelector() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            IconButton(
+              onPressed: _goToPreviousDay,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: _selectDay,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Giorno selezionato',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _formatDate(_selectedDay),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: _canGoToNextDay ? _goToNextDay : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWorkedDurationCard() {
+    final workedDuration = _calculateWorkedDuration();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Icon(Icons.schedule),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Totale lavorato',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(_formatDuration(workedDuration)),
+                  if (_hasOpenPunch)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Timbratura aperta',
+                        style: TextStyle(color: Colors.orange),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionButtons() {
+    final buttonStyle = ElevatedButton.styleFrom(
+      backgroundColor: _buttonColor,
+      disabledBackgroundColor: Colors.grey.shade300,
+      foregroundColor: Colors.white,
+      disabledForegroundColor: Colors.grey.shade600,
+    );
+
+    return Column(
+      children: [
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          height: 56,
+          child: ElevatedButton.icon(
+            onPressed: _hasAnyValidTimeAvailable ? _registerPunch : null,
+            icon: Icon(_buttonIcon),
+            label: Text(_buttonText, style: const TextStyle(fontSize: 18)),
+            style: buttonStyle,
+          ),
+        ),
+        if (_isSelectedDayToday && _hasAnyValidTimeAvailable) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: ElevatedButton.icon(
+              onPressed: _quickRegisterPunch,
+              icon: Icon(_buttonIcon),
+              label: Text(
+                _quickPunchButtonText,
+                style: const TextStyle(fontSize: 18),
+              ),
+              style: buttonStyle,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPunchList() {
+    final dailyPunches = _selectedDayPunches;
+
+    return Expanded(
+      child: dailyPunches.isEmpty
+          ? const Center(
+              child: Text('Nessuna timbratura per questo giorno'),
+            )
+          : ListView.separated(
+              itemCount: dailyPunches.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final punch = dailyPunches[index];
+                final isEntry = punch.type == PunchType.entrata;
+
+                return ListTile(
+                  leading: Icon(
+                    isEntry ? Icons.login : Icons.logout,
+                    color: isEntry ? Colors.green : Colors.red,
+                  ),
+                  title: Text(isEntry ? 'Entrata' : 'Uscita'),
+                  subtitle: Text(_formatTime(punch.timestamp)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _deletePunch(punch.id),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _WheelTimePicker extends StatefulWidget {
+  final TimeOfDay initialTime;
+  final TimeOfDay? minTime;
+  final TimeOfDay? maxTime;
+  final String dateLabel;
+  final bool Function({
+    required TimeOfDay selectedTime,
+    required TimeOfDay? minTime,
+    required TimeOfDay? maxTime,
+  }) isTimeValid;
+  final String? Function({
+    required TimeOfDay selectedTime,
+    required TimeOfDay? minTime,
+    required TimeOfDay? maxTime,
+  }) getTimeValidationMessage;
+
+  const _WheelTimePicker({
+    required this.initialTime,
+    required this.minTime,
+    required this.maxTime,
+    required this.dateLabel,
+    required this.isTimeValid,
+    required this.getTimeValidationMessage,
+  });
+
+  @override
+  State<_WheelTimePicker> createState() => _WheelTimePickerState();
+}
+
+class _WheelTimePickerState extends State<_WheelTimePicker> {
+  late int _selectedHour = widget.initialTime.hour;
+  late int _selectedMinute = widget.initialTime.minute;
+
+  TimeOfDay get _selectedTime =>
+      TimeOfDay(hour: _selectedHour, minute: _selectedMinute);
+
+  bool get _isValid => widget.isTimeValid(
+        selectedTime: _selectedTime,
+        minTime: widget.minTime,
+        maxTime: widget.maxTime,
+      );
+
+  String? get _validationMessage => widget.getTimeValidationMessage(
+        selectedTime: _selectedTime,
+        minTime: widget.minTime,
+        maxTime: widget.maxTime,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade400,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Seleziona orario',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.dateLabel,
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 180,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CupertinoPicker(
+                      scrollController: FixedExtentScrollController(
+                        initialItem: _selectedHour,
+                      ),
+                      itemExtent: 44,
+                      onSelectedItemChanged: (value) {
+                        setState(() => _selectedHour = value);
+                      },
+                      children: List.generate(24, (index) {
+                        return Center(
+                          child: Text(
+                            index.toString().padLeft(2, '0'),
+                            style: const TextStyle(fontSize: 24),
                           ),
+                        );
+                      }),
+                    ),
+                  ),
+                  const Text(
+                    ':',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Expanded(
+                    child: CupertinoPicker(
+                      scrollController: FixedExtentScrollController(
+                        initialItem: _selectedMinute,
+                      ),
+                      itemExtent: 44,
+                      onSelectedItemChanged: (value) {
+                        setState(() => _selectedMinute = value);
+                      },
+                      children: List.generate(60, (index) {
+                        return Center(
+                          child: Text(
+                            index.toString().padLeft(2, '0'),
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                        );
+                      }),
+                    ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(height: 8),
+            if (_validationMessage != null)
+              Text(
+                _validationMessage!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _isValid ? Colors.grey.shade600 : Colors.red,
+                  fontWeight: _isValid ? FontWeight.normal : FontWeight.w600,
+                ),
+              ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Annulla'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _isValid
+                        ? () => Navigator.of(context).pop(_selectedTime)
+                        : null,
+                    child: const Text('Conferma'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
