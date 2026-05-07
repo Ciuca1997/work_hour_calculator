@@ -100,6 +100,11 @@ class _HomeScreenState extends State<HomeScreen> {
         : 'Aggiungi Uscita';
   }
 
+  String get _quickPunchButtonText{
+    String time = "${TimeOfDay.now().hour}:${TimeOfDay.now().minute}";
+    return"Timbratura rapida(${_nextPunchType == PunchType.entrata ? "Entrata" : "Uscita"} - $time)";
+  }
+
   IconData get _buttonIcon {
     return _nextPunchType == PunchType.entrata ? Icons.login : Icons.logout;
   }
@@ -256,6 +261,31 @@ class _HomeScreenState extends State<HomeScreen> {
       selectedTime.hour,
       selectedTime.minute,
     );
+
+    final punch = Punch(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      type: _nextPunchType,
+      timestamp: selectedDateTime,
+    );
+
+    await _storageService.savePunch(punch);
+    await _loadPunches();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          punch.type == PunchType.entrata
+              ? 'Timbratura di entrata registrata'
+              : 'Timbratura di uscita registrata',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _quickRegisterPunch() async{
+    final selectedDateTime = DateTime.now();
 
     final punch = Punch(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -448,8 +478,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required TimeOfDay? maxTime,
   }) {
     TimeOfDay suggestedTime;
+    TimeOfDay actualTime = TimeOfDay.now();
 
-    if (minTime != null) {
+    if (minTime != null && minTime.compareTo(actualTime) > 0) {
       final lastPunchDateTime = DateTime(
         _selectedDay.year,
         _selectedDay.month,
@@ -718,6 +749,27 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icon(_buttonIcon),
                       label: Text(
                         _buttonText,
+                        style: const TextStyle(fontSize: 18),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _buttonColor,
+                        disabledBackgroundColor: Colors.grey.shade300,
+                        foregroundColor: Colors.white,
+                        disabledForegroundColor: Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: ElevatedButton.icon(
+                      onPressed: _hasAnyValidTimeAvailable
+                          ? _quickRegisterPunch
+                          : null,
+                      icon: Icon(_buttonIcon),
+                      label: Text(
+                        _quickPunchButtonText,
                         style: const TextStyle(fontSize: 18),
                       ),
                       style: ElevatedButton.styleFrom(
