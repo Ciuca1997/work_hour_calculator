@@ -940,7 +940,10 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ElevatedButton.icon(
             onPressed: _hasAnyValidTimeAvailable ? _registerPunch : null,
             icon: Icon(_buttonIcon),
-            label: Text(_buttonText, style: const TextStyle(fontSize: 18)),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(_buttonText, style: const TextStyle(fontSize: 18)),
+            ),
             style: buttonStyle,
           ),
         ),
@@ -952,9 +955,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ElevatedButton.icon(
               onPressed: _quickRegisterPunch,
               icon: Icon(_buttonIcon),
-              label: Text(
-                _quickPunchButtonText,
-                style: const TextStyle(fontSize: 18),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _quickPunchButtonText,
+                  style: const TextStyle(fontSize: 18),
+                ),
               ),
               style: buttonStyle,
             ),
@@ -1078,9 +1084,12 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
               ),
             ),
             const SizedBox(height: 20),
-            Text(
-              'Seleziona orario',
-              style: Theme.of(context).textTheme.titleLarge,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Seleziona orario',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
             const SizedBox(height: 6),
             Text(

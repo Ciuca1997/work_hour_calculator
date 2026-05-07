@@ -291,7 +291,11 @@ class _HoursPickerDialogState extends State<_HoursPickerDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Ore lavorative - ${widget.dayName}'),
+      title: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text('Ore lavorative - ${widget.dayName}'),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
