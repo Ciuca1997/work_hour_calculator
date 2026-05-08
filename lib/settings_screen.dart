@@ -43,9 +43,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _saveSettings() async {
     await _storageService.saveSettings(_settings);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Impostazioni salvate')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Impostazioni salvate')));
   }
 
   void _toggleWorkingDay(int weekday) {
@@ -55,7 +55,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         days.remove(weekday);
         final minutes = Map<int, int>.from(_settings.workMinutesPerDay);
         minutes.remove(weekday);
-        final lunchDefaults = Map<int, bool>.from(_settings.lunchBreakDefaultPerDay);
+        final lunchDefaults = Map<int, bool>.from(
+          _settings.lunchBreakDefaultPerDay,
+        );
         lunchDefaults.remove(weekday);
         _settings = _settings.copyWith(
           workingDays: days,
@@ -66,7 +68,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         days.add(weekday);
         final minutes = Map<int, int>.from(_settings.workMinutesPerDay);
         minutes[weekday] = 480;
-        final lunchDefaults = Map<int, bool>.from(_settings.lunchBreakDefaultPerDay);
+        final lunchDefaults = Map<int, bool>.from(
+          _settings.lunchBreakDefaultPerDay,
+        );
         lunchDefaults[weekday] = true;
         _settings = _settings.copyWith(
           workingDays: days,
@@ -97,8 +101,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         final map = Map<int, int>.from(_settings.workMinutesPerDay);
         map[weekday] = result.minutes;
-        final lunchDefaults = Map<int, bool>.from(_settings.lunchBreakDefaultPerDay);
+        final lunchDefaults = Map<int, bool>.from(
+          _settings.lunchBreakDefaultPerDay,
+        );
         lunchDefaults[weekday] = result.lunchEnabled;
+        _settings = _settings.copyWith(
+          workMinutesPerDay: map,
+          lunchBreakDefaultPerDay: lunchDefaults,
+        );
+      });
+    }
+  }
+
+  Future<void> _aditAllEnabledDayHours() async {
+    final result = await showDialog<({int minutes, bool lunchEnabled})>(
+      context: context,
+      builder: (context) => _HoursPickerDialog(
+        dayName: "Tutti i giorni",
+        initialHours: 8,
+        initialMinutes: 0,
+        initialLunchEnabled: true,
+      ),
+    );
+
+    if (result != null) {
+      setState(() {
+        final map = Map<int, int>.from(_settings.workMinutesPerDay);
+        final lunchDefaults = Map<int, bool>.from(
+          _settings.lunchBreakDefaultPerDay,
+        );
+        for (var weekday in _settings.workingDays) {
+          map[weekday] = result.minutes;
+          lunchDefaults[weekday] = result.lunchEnabled;
+        }
         _settings = _settings.copyWith(
           workMinutesPerDay: map,
           lunchBreakDefaultPerDay: lunchDefaults,
@@ -120,10 +155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(
         title: const Text('Impostazioni'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.save),
-            onPressed: _saveSettings,
-          ),
+          IconButton(icon: const Icon(Icons.save), onPressed: _saveSettings),
         ],
       ),
       body: _isLoading
@@ -143,11 +175,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Giorni lavorativi e ore',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Giorni lavorativi e ore',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              child: Icon(Icons.settings),
+              onPressed: () => _aditAllEnabledDayHours(),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         Text(
@@ -159,7 +201,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final weekday = index + 1;
           final isWorking = _settings.workingDays.contains(weekday);
           final minutes = _settings.workMinutesPerDay[weekday] ?? 0;
-          final lunchDefault = _settings.lunchBreakDefaultPerDay[weekday] ?? true;
+          final lunchDefault =
+              _settings.lunchBreakDefaultPerDay[weekday] ?? true;
 
           return Card(
             child: ListTile(
@@ -193,9 +236,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         Text(
           'Pausa pranzo',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 4),
         Text(
@@ -247,7 +290,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: _settings.maxLunchBreakMinutes.toDouble(),
                   min: _settings.minLunchBreakMinutes.toDouble(),
                   max: 180,
-                  divisions: ((180 - _settings.minLunchBreakMinutes) / 5).round().clamp(1, 36),
+                  divisions: ((180 - _settings.minLunchBreakMinutes) / 5)
+                      .round()
+                      .clamp(1, 36),
                   label: _formatMinutes(_settings.maxLunchBreakMinutes),
                   onChanged: (value) {
                     setState(() {
@@ -296,84 +341,131 @@ class _HoursPickerDialogState extends State<_HoursPickerDialog> {
         alignment: Alignment.centerLeft,
         child: Text('Ore lavorative - ${widget.dayName}'),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Ore'),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed: _hours > 0
-                            ? () => setState(() => _hours--)
-                            : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text(
-                        '$_hours',
-                        style: const TextStyle(fontSize: 24),
-                      ),
-                      IconButton(
-                        onPressed: _hours < 12
-                            ? () => setState(() => _hours++)
-                            : null,
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              const Text(':', style: TextStyle(fontSize: 24)),
-              const SizedBox(width: 16),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Minuti'),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed: _minutes >= 15
-                            ? () => setState(() => _minutes -= 15)
-                            : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text(
-                        _minutes.toString().padLeft(2, '0'),
-                        style: const TextStyle(fontSize: 24),
-                      ),
-                      IconButton(
-                        onPressed: _minutes <= 45
-                            ? () => setState(() => _minutes += 15)
-                            : null,
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const Divider(height: 24),
-          SwitchListTile(
-            title: const Text('Pausa pranzo'),
-            subtitle: const Text('Abilita di default per questo giorno'),
-            secondary: const Icon(Icons.restaurant),
-            value: _lunchEnabled,
-            onChanged: (value) => setState(() => _lunchEnabled = value),
-            contentPadding: EdgeInsets.zero,
-          ),
-        ],
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 340),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Ore'),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: _hours > 0
+                                ? () => setState(() => _hours--)
+                                : null,
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.remove),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            '$_hours',
+                            style: const TextStyle(fontSize: 24),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: _hours < 12
+                                ? () => setState(() => _hours++)
+                                : null,
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.add),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 6),
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Text(':', style: TextStyle(fontSize: 24)),
+                ),
+                const SizedBox(width: 6),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Minuti'),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: _minutes >= 15 
+                                ? () => setState(() => _minutes -= 15)
+                                : null,
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.remove),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 32,
+                          child: Text(
+                            '$_minutes',
+                            style: const TextStyle(fontSize: 24),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: _minutes <= 45
+                                ? () => setState(() => _minutes += 15)
+                                : null,
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.add),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            SwitchListTile(
+              title: const Text('Pausa pranzo'),
+              subtitle: const Text('Abilita di default per questo giorno'),
+              secondary: const Icon(Icons.restaurant),
+              value: _lunchEnabled,
+              onChanged: (value) => setState(() => _lunchEnabled = value),
+              contentPadding: EdgeInsets.zero,
+            ),
+          ],
+        ),
       ),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
