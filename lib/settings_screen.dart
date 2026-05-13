@@ -42,10 +42,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _saveSettings() async {
     await _storageService.saveSettings(_settings);
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Impostazioni salvate')));
   }
 
   void _toggleWorkingDay(int weekday) {
@@ -79,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       }
     });
+    _saveSettings();
   }
 
   Future<void> _editDayHours(int weekday) async {
@@ -110,6 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           lunchBreakDefaultPerDay: lunchDefaults,
         );
       });
+      _saveSettings();
     }
   }
 
@@ -139,6 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           lunchBreakDefaultPerDay: lunchDefaults,
         );
       });
+      _saveSettings();
     }
   }
 
@@ -154,9 +153,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Impostazioni'),
-        actions: [
-          IconButton(icon: const Icon(Icons.save), onPressed: _saveSettings),
-        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -274,6 +270,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     });
                   },
+                  onChangeEnd: (_) => _saveSettings(),
                 ),
                 const Divider(),
                 Row(
@@ -301,6 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     });
                   },
+                  onChangeEnd: (_) => _saveSettings(),
                 ),
               ],
             ),
