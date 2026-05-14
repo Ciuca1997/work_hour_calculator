@@ -1,4 +1,4 @@
-// Application-level settings for the Runner target.
+﻿// Application-level settings for the Runner target.
 //
 // This may be replaced with something auto-generated from metadata (e.g., pubspec.yaml) in the
 // future. If not, the values below would default to using the project name when this becomes a
@@ -8,7 +8,7 @@
 PRODUCT_NAME = work_hour_calculator
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.workHourCalculator
+PRODUCT_BUNDLE_IDENTIFIER = com.ciucaloni.workhourcalculator
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright Â© 2026 com.ciucaloni. All rights reserved.

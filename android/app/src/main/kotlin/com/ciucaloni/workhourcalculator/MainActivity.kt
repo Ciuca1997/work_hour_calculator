@@ -1,4 +1,4 @@
-package com.example.work_hour_calculator
+﻿package com.ciucaloni.workhourcalculator
 
 import io.flutter.embedding.android.FlutterActivity
 
