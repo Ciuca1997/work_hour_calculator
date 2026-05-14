@@ -60,3 +60,4 @@ windows/flutter/generated_plugins.cmake
 upload-keystore.jks
 *.jks
 android/key.properties
+.vscode/settings.json

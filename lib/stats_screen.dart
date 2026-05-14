@@ -4,13 +4,33 @@ import 'package:work_hour_calculator/punch.dart';
 import 'package:work_hour_calculator/punch_storage_service.dart';
 import 'package:work_hour_calculator/settings_storage_service.dart';
 
+class _DayStats {
+  final DateTime date;
+  final Duration worked;
+  final Duration expected;
+  final bool smartWorking;
+  final DateTime? firstEntry;
+  final DateTime? lastExit;
+
+  _DayStats({
+    required this.date,
+    required this.worked,
+    required this.expected,
+    required this.smartWorking,
+    this.firstEntry,
+    this.lastExit,
+  });
+
+  Duration get difference => worked - expected;
+}
+
 class _WeekStats {
   final DateTime weekStart;
   final DateTime weekEnd;
   final Duration totalWorked;
   final Duration totalExpected;
   final Duration difference;
-  final Map<DateTime, Duration> dailyWorked;
+  final List<_DayStats> days;
 
   _WeekStats({
     required this.weekStart,
@@ -18,7 +38,7 @@ class _WeekStats {
     required this.totalWorked,
     required this.totalExpected,
     required this.difference,
-    required this.dailyWorked,
+    required this.days,
   });
 }
 
@@ -76,7 +96,6 @@ class _StatsScreenState extends State<StatsScreen>
 
   DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
 
-  /// Monday of the week containing [date].
   DateTime _weekStart(DateTime date) {
     final d = _dateOnly(date);
     return DateTime(d.year, d.month, d.day - (d.weekday - 1));
@@ -98,7 +117,6 @@ class _StatsScreenState extends State<StatsScreen>
 
     punches.sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
-    // Find all weeks that have punches
     final firstDay = _dateOnly(punches.first.timestamp);
     final today = _dateOnly(DateTime.now());
 
@@ -108,7 +126,7 @@ class _StatsScreenState extends State<StatsScreen>
       punchesByDay.putIfAbsent(day, () => []).add(punch);
     }
 
-    // Build weeks from first punch's week to current week
+    // Build weeks
     final List<_WeekStats> weeks = [];
     var currentWeekStart = _weekStart(firstDay);
 
@@ -121,7 +139,7 @@ class _StatsScreenState extends State<StatsScreen>
 
       Duration totalWorked = Duration.zero;
       Duration totalExpected = Duration.zero;
-      final Map<DateTime, Duration> dailyWorked = {};
+      final List<_DayStats> days = [];
 
       for (int i = 0; i < 7; i++) {
         final day = DateTime(
@@ -129,7 +147,6 @@ class _StatsScreenState extends State<StatsScreen>
           currentWeekStart.month,
           currentWeekStart.day + i,
         );
-        
 
         final dayPunches = punchesByDay[day] ?? [];
         final dayOptions = await _dayOptionsService.getOptionsForDay(
@@ -137,42 +154,62 @@ class _StatsScreenState extends State<StatsScreen>
           settings: settings,
         );
 
-        // Skip holiday days
-        if (dayOptions.holiday) {
-          if (day.isAfter(today)) continue;
-          continue;
+        if (dayOptions.holiday) continue;
+
+        final expected = settings.isWorkingDay(day)
+            ? settings.workDurationFor(day)
+            : Duration.zero;
+
+        if (settings.isWorkingDay(day)) {
+          totalExpected += expected;
         }
 
-        // Calculate worked duration for this day
+        if (day.isAfter(today)) continue;
+
         Duration worked;
+        DateTime? firstEntry;
+        DateTime? lastExit;
+
         if (dayOptions.smartWorking && settings.isWorkingDay(day)) {
           worked = settings.workDurationFor(day);
         } else {
-          worked = _calculateWorkedForPunches(dayPunches);
+          final sorted = List<Punch>.from(dayPunches)
+            ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+          worked = _calculateWorkedForPunches(sorted);
+
           if (dayOptions.lunchBreakEnabled && !dayOptions.smartWorking) {
-            final breaksTaken = _calculateBreaksForPunches(dayPunches);
-            final minLunch =
-                Duration(minutes: settings.minLunchBreakMinutes);
+            final breaksTaken = _calculateBreaksForPunches(sorted);
+            final minLunch = Duration(minutes: settings.minLunchBreakMinutes);
             if (breaksTaken < minLunch) {
               final deduction = minLunch - breaksTaken;
               worked = worked - deduction;
               if (worked.isNegative) worked = Duration.zero;
             }
           }
+
+          if (sorted.isNotEmpty) {
+            final entries =
+                sorted.where((p) => p.type == PunchType.entrata).toList();
+            final exits =
+                sorted.where((p) => p.type == PunchType.uscita).toList();
+            if (entries.isNotEmpty) firstEntry = entries.first.timestamp;
+            if (exits.isNotEmpty) lastExit = exits.last.timestamp;
+          }
         }
 
-        if (settings.isWorkingDay(day)) {
-          totalExpected += settings.workDurationFor(day);
-        }
-
-        if (day.isAfter(today)) continue;
         totalWorked += worked;
-        if (worked > Duration.zero) {
-          dailyWorked[day] = worked;
-        }
+
+        days.add(_DayStats(
+          date: day,
+          worked: worked,
+          expected: expected,
+          smartWorking: dayOptions.smartWorking,
+          firstEntry: firstEntry,
+          lastExit: lastExit,
+        ));
       }
 
-      // Only add weeks that have some data (either worked or expected)
       if (totalWorked > Duration.zero || totalExpected > Duration.zero) {
         weeks.add(_WeekStats(
           weekStart: currentWeekStart,
@@ -180,7 +217,7 @@ class _StatsScreenState extends State<StatsScreen>
           totalWorked: totalWorked,
           totalExpected: totalExpected,
           difference: totalWorked - totalExpected,
-          dailyWorked: dailyWorked,
+          days: days,
         ));
       }
 
@@ -203,7 +240,6 @@ class _StatsScreenState extends State<StatsScreen>
       int daysWorked = 0;
       int daysExpected = 0;
 
-      // Calculate expected for the full month (excluding holidays)
       var d = currentMonth;
       while (d.isBefore(nextMonth)) {
         final dayOpts = await _dayOptionsService.getOptionsForDay(
@@ -217,7 +253,6 @@ class _StatsScreenState extends State<StatsScreen>
         d = DateTime(d.year, d.month, d.day + 1);
       }
 
-      // Calculate worked only up to today (excluding holidays)
       d = currentMonth;
       while (d.isBefore(nextMonth) && !d.isAfter(today)) {
         final dayPunches = punchesByDay[d] ?? [];
@@ -248,9 +283,7 @@ class _StatsScreenState extends State<StatsScreen>
         }
 
         totalWorked += worked;
-        if (worked > Duration.zero) {
-          daysWorked++;
-        }
+        if (worked > Duration.zero) daysWorked++;
 
         d = DateTime(d.year, d.month, d.day + 1);
       }
@@ -320,6 +353,10 @@ class _StatsScreenState extends State<StatsScreen>
 
   String _formatDate(DateTime dt) {
     return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}';
+  }
+
+  String _formatTime(DateTime dt) {
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   static const _shortDayNames = {
@@ -427,19 +464,30 @@ class _StatsScreenState extends State<StatsScreen>
             const SizedBox(height: 2),
             Text(
               diffLabel,
-              style: TextStyle(
-                color: diffColor,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: diffColor, fontWeight: FontWeight.w600),
             ),
+            Builder(builder: (_) {
+              final totalExceeded = week.days.fold(
+                Duration.zero,
+                (sum, d) => d.difference > Duration.zero ? sum + d.difference : sum,
+              );
+              if (totalExceeded <= Duration.zero) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Eccedenze totali: +${_formatDuration(totalExceeded)}',
+                  style: TextStyle(color: Colors.purple.shade400, fontSize: 12),
+                ),
+              );
+            }),
           ],
         ),
         children: [
-          if (week.dailyWorked.isNotEmpty)
+          if (week.days.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Column(
-                children: _buildDailyRows(week),
+                children: week.days.map(_buildDayCard).toList(),
               ),
             ),
         ],
@@ -447,39 +495,110 @@ class _StatsScreenState extends State<StatsScreen>
     );
   }
 
-  List<Widget> _buildDailyRows(_WeekStats week) {
-    final rows = <Widget>[];
-
-    for (int i = 0; i < 7; i++) {
-      final day = DateTime(
-        week.weekStart.year,
-        week.weekStart.month,
-        week.weekStart.day + i,
-      );
-      final worked = week.dailyWorked[day];
-      if (worked == null) continue;
-
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '${_shortDayNames[day.weekday]} ${_formatDate(day)}',
-                style: TextStyle(color: Colors.grey.shade700),
-              ),
-              Text(
-                _formatDuration(worked),
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-      );
+  Widget _buildDayCard(_DayStats day) {
+    final diff = day.difference;
+    Color diffColor;
+    String diffLabel;
+    if (diff > Duration.zero) {
+      diffColor = Colors.purple.shade700;
+      diffLabel = '+${_formatDuration(diff)}';
+    } else if (diff < Duration.zero) {
+      diffColor = Colors.red.shade700;
+      diffLabel = _formatDuration(diff);
+    } else {
+      diffColor = Colors.green;
+      diffLabel = '✓';
     }
 
-    return rows;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${_shortDayNames[day.date.weekday]} ${_formatDate(day.date)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    if (day.smartWorking) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade100,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'Smart',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.blue.shade800,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                Text(
+                  diffLabel,
+                  style: TextStyle(
+                      color: diffColor, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                _infoChip(
+                  Icons.timer_outlined,
+                  '${_formatDuration(day.worked)} / ${_formatDuration(day.expected)}',
+                ),
+                if (day.firstEntry != null) ...[
+                  const SizedBox(width: 8),
+                  _infoChip(
+                    Icons.login,
+                    _formatTime(day.firstEntry!),
+                    iconColor: Colors.green,
+                  ),
+                ],
+                if (day.lastExit != null) ...[
+                  const SizedBox(width: 8),
+                  _infoChip(
+                    Icons.logout,
+                    _formatTime(day.lastExit!),
+                    iconColor: Colors.red,
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoChip(IconData icon, String label, {Color? iconColor}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: iconColor ?? Colors.grey.shade600),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+        ),
+      ],
+    );
   }
 
   Widget _buildMonthCard(_MonthStats month) {
