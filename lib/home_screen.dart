@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:work_hour_calculator/punch.dart';
 import 'package:work_hour_calculator/day_options.dart';
 import 'package:work_hour_calculator/day_options_storage_service.dart';
@@ -26,6 +27,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final SettingsStorageService _settingsService = SettingsStorageService();
   final DayOptionsStorageService _dayOptionsService = DayOptionsStorageService();
 
+  static const _csvChannel = MethodChannel('com.ciucaloni.workhourcalculator/csv_import');
+
   List<Punch> _allPunches = [];
   bool _isLoading = true;
   Timer? _clockTimer;
@@ -38,10 +41,74 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _selectedDay = _dateOnly(DateTime.now());
-    _loadData();
+    _loadData().then((_) => _checkOpenedFile());
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isSelectedDayToday) setState(() {});
     });
+  }
+
+  Future<void> _checkOpenedFile() async {
+    try {
+      final String? content = await _csvChannel.invokeMethod('getOpenedFile');
+      if (content == null || !mounted) return;
+
+      final punches = _storageService.parseCsv(content);
+      if (punches.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nessuna timbratura trovata nel file')),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+
+      final action = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Importa timbrature'),
+          content: Text(
+            'Trovate ${punches.length} timbrature.\nCosa vuoi fare?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annulla'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'merge'),
+              child: const Text('Unisci'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'replace'),
+              child: const Text('Sostituisci'),
+            ),
+          ],
+        ),
+      );
+
+      if (action == null) return;
+
+      await _storageService.importPunches(
+        punches,
+        replace: action == 'replace',
+      );
+
+      await _loadData();
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            action == 'replace'
+                ? '${punches.length} timbrature importate (sostituite)'
+                : 'Timbrature unite con successo',
+          ),
+        ),
+      );
+    } on PlatformException {
+      // No file opened via intent
+    }
   }
 
   Future<void> _loadData() async {
