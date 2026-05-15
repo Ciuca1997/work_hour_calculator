@@ -1,4 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:work_hour_calculator/punch_storage_service.dart';
 import 'package:work_hour_calculator/settings_storage_service.dart';
 import 'package:work_hour_calculator/work_settings.dart';
 
@@ -11,6 +16,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final SettingsStorageService _storageService = SettingsStorageService();
+  final PunchStorageService _punchStorageService = PunchStorageService();
 
   WorkSettings _settings = const WorkSettings();
   bool _isLoading = true;
@@ -148,6 +154,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return '${h}h ${m}m';
   }
 
+  Future<void> _exportPunches() async {
+    final punches = await _punchStorageService.getPunches();
+    if (punches.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nessuna timbratura da esportare')),
+      );
+      return;
+    }
+
+    final csv = _punchStorageService.exportToCsv(punches);
+    final tempDir = Directory.systemTemp;
+    final file = File('${tempDir.path}/timbrature.csv');
+    await file.writeAsString(csv);
+
+    await Share.shareXFiles([XFile(file.path)]);
+  }
+
+  Future<void> _importPunches() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv'],
+    );
+
+    if (result == null || result.files.isEmpty) return;
+
+    final file = File(result.files.single.path!);
+    final content = await file.readAsString();
+
+    final punches = _punchStorageService.parseCsv(content);
+    if (punches.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nessuna timbratura trovata nel file')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Importa timbrature'),
+        content: Text(
+          'Trovate ${punches.length} timbrature.\nCosa vuoi fare?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annulla'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'merge'),
+            child: const Text('Unisci'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'replace'),
+            child: const Text('Sostituisci'),
+          ),
+        ],
+      ),
+    );
+
+    if (action == null) return;
+
+    await _punchStorageService.importPunches(
+      punches,
+      replace: action == 'replace',
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          action == 'replace'
+              ? '${punches.length} timbrature importate (sostituite)'
+              : 'Timbrature unite con successo',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -162,6 +251,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildWorkingDaysSection(),
                 const SizedBox(height: 24),
                 _buildLunchBreakSection(),
+                const SizedBox(height: 24),
+                _buildDataSection(),
               ],
             ),
     );
@@ -303,6 +394,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDataSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Dati',
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Esporta o importa le timbrature in formato CSV',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _exportPunches,
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Esporta'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _importPunches,
+                icon: const Icon(Icons.download),
+                label: const Text('Importa'),
+              ),
+            ),
+          ],
         ),
       ],
     );

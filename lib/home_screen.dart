@@ -686,7 +686,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 await Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const SettingsScreen()),
                 );
-                await _loadSettings();
+                await _loadData();
               },
             ),
             ListTile(
