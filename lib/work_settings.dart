@@ -11,9 +11,6 @@ class WorkSettings {
   /// Minimum lunch break in minutes
   final int minLunchBreakMinutes;
 
-  /// Maximum lunch break in minutes
-  final int maxLunchBreakMinutes;
-
   const WorkSettings({
     this.workMinutesPerDay = const {
       1: 480, // Monday 8h
@@ -31,7 +28,6 @@ class WorkSettings {
       5: true,
     },
     this.minLunchBreakMinutes = 30,
-    this.maxLunchBreakMinutes = 120,
   });
 
   int workMinutesFor(DateTime date) {
@@ -56,14 +52,12 @@ class WorkSettings {
     Set<int>? workingDays,
     Map<int, bool>? lunchBreakDefaultPerDay,
     int? minLunchBreakMinutes,
-    int? maxLunchBreakMinutes,
   }) {
     return WorkSettings(
       workMinutesPerDay: workMinutesPerDay ?? this.workMinutesPerDay,
       workingDays: workingDays ?? this.workingDays,
       lunchBreakDefaultPerDay: lunchBreakDefaultPerDay ?? this.lunchBreakDefaultPerDay,
       minLunchBreakMinutes: minLunchBreakMinutes ?? this.minLunchBreakMinutes,
-      maxLunchBreakMinutes: maxLunchBreakMinutes ?? this.maxLunchBreakMinutes,
     );
   }
 
@@ -75,7 +69,6 @@ class WorkSettings {
       'lunchBreakDefaultPerDay':
           lunchBreakDefaultPerDay.map((k, v) => MapEntry(k.toString(), v)),
       'minLunchBreakMinutes': minLunchBreakMinutes,
-      'maxLunchBreakMinutes': maxLunchBreakMinutes,
     };
   }
 
@@ -95,7 +88,6 @@ class WorkSettings {
           ) ??
           const {1: true, 2: true, 3: true, 4: true, 5: true},
       minLunchBreakMinutes: json['minLunchBreakMinutes'] as int? ?? 30,
-      maxLunchBreakMinutes: json['maxLunchBreakMinutes'] as int? ?? 120,
     );
   }
 }

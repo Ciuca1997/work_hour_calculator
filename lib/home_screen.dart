@@ -3,175 +3,51 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:work_hour_calculator/punch.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/day_options_storage_service.dart';
-import 'package:work_hour_calculator/punch_storage_service.dart';
-import 'package:work_hour_calculator/settings_storage_service.dart';
+import 'package:work_hour_calculator/providers.dart';
+import 'package:work_hour_calculator/punch.dart';
+import 'package:work_hour_calculator/work_calculator.dart';
 import 'package:work_hour_calculator/work_settings.dart';
+import 'calendar_picker.dart';
+import 'data_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 import 'stats_screen.dart';
 
 enum _DayMode { holiday, smartWorking, nonWorkingDay, normal }
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  final PunchStorageService _storageService = PunchStorageService();
-  final SettingsStorageService _settingsService = SettingsStorageService();
-  final DayOptionsStorageService _dayOptionsService = DayOptionsStorageService();
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static const _csvChannel =
+      MethodChannel('com.ciucaloni.workhourcalculator/csv_import');
 
-  static const _csvChannel = MethodChannel('com.ciucaloni.workhourcalculator/csv_import');
-
-  List<Punch> _allPunches = [];
-  bool _isLoading = true;
   Timer? _clockTimer;
-  WorkSettings _settings = const WorkSettings();
-  DayOptions _dayOptions = const DayOptions();
-
-  DateTime _selectedDay = DateTime.now();
 
   @override
   void initState() {
     super.initState();
 
-    _loadData().then((_) {
-      if (!mounted) return;
-      setState(() {
-        _selectedDay = _dateOnly(DateTime.now());
-        while (!_settings.isWorkingDay(_selectedDay)) {
-          _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
-        }
-      });
-      _loadDayOptions();
+    // Avanza il selectedDay al primo giorno lavorativo disponibile
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final settings = await ref.read(settingsProvider.future);
+      var day = _dateOnly(DateTime.now());
+      while (!settings.isWorkingDay(day)) {
+        day = _dateOnly(day.subtract(const Duration(days: 1)));
+      }
+      ref.read(selectedDayProvider.notifier).state = day;
       _checkOpenedFile();
     });
 
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_isSelectedDayToday) setState(() {});
-    });
-  }
-
-  Future<void> _checkOpenedFile() async {
-    try {
-      final String? content = await _csvChannel.invokeMethod('getOpenedFile');
-      if (content == null || !mounted) return;
-
-      final punches = _storageService.parseCsv(content);
-      if (punches.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nessuna timbratura trovata nel file')),
-        );
-        return;
-      }
-
-      if (!mounted) return;
-
-      final action = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Importa timbrature'),
-          content: Text(
-            'Trovate ${punches.length} timbrature.\nCosa vuoi fare?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'merge'),
-              child: const Text('Unisci'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'replace'),
-              child: const Text('Sostituisci'),
-            ),
-          ],
-        ),
-      );
-
-      if (action == null) return;
-
-      await _storageService.importPunches(
-        punches,
-        replace: action == 'replace',
-      );
-
-      await _loadData();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            action == 'replace'
-                ? '${punches.length} timbrature importate (sostituite)'
-                : 'Timbrature unite con successo',
-          ),
-        ),
-      );
-    } on PlatformException {
-      // No file opened via intent
-    }
-  }
-
-  Future<void> _loadData() async {
-    await Future.wait([_loadPunches(), _loadSettings(), _loadDayOptions()]);
-  }
-
-  Future<void> _loadSettings() async {
-    final settings = await _settingsService.getSettings();
-    if (!mounted) return;
-    setState(() {
-      _settings = settings;
-    });
-  }
-
-  Future<void> _loadDayOptions() async {
-    final options = await _dayOptionsService.getOptionsForDay(
-      _selectedDay,
-      settings: _settings,
-    );
-    if (!mounted) return;
-    setState(() {
-      _dayOptions = options;
-    });
-  }
-
-  Future<void> _setSmartWorking(bool value) async {
-    final updated = value
-        ? _dayOptions.copyWith(smartWorking: true, lunchBreakEnabled: false)
-        : _dayOptions.copyWith(smartWorking: false);
-    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
-    setState(() {
-      _dayOptions = updated;
-    });
-  }
-
-  Future<void> _setLunchBreak(bool value) async {
-    final updated = _dayOptions.copyWith(lunchBreakEnabled: value);
-    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
-    setState(() {
-      _dayOptions = updated;
-    });
-  }
-
-  Future<void> _setHoliday(bool value) async {
-    final updated = _dayOptions.copyWith(holiday: value);
-    if(value){
-      _dayOptions.copyWith(smartWorking: false,lunchBreakEnabled: false);
-    }
-
-    await _dayOptionsService.saveOptionsForDay(_selectedDay, updated);
-    setState(() {
-      _dayOptions = updated;
+      final selected = ref.read(selectedDayProvider);
+      if (_isSameDay(selected, DateTime.now())) setState(() {});
     });
   }
 
@@ -181,282 +57,300 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _loadPunches() async {
-    final punches = await _storageService.getPunches();
+  // ── CSV intent ──────────────────────────────────────────────────────────────
 
-    punches.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  Future<void> _checkOpenedFile() async {
+    try {
+      final String? content =
+          await _csvChannel.invokeMethod('getOpenedFile');
+      if (content == null || !mounted) return;
 
-    if (!mounted) return;
+      final punches =
+          ref.read(punchStorageProvider).parseCsv(content);
+      if (punches.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Nessuna timbratura trovata nel file')),
+        );
+        return;
+      }
 
-    setState(() {
-      _allPunches = punches;
-      _isLoading = false;
-    });
-  }
-
-  DateTime _dateOnly(DateTime dateTime) {
-    return DateTime(dateTime.year, dateTime.month, dateTime.day);
-  }
-
-  bool _isSameDay(DateTime a, DateTime b) {
-    return a.year == b.year && a.month == b.month && a.day == b.day;
-  }
-
-  bool get _isSelectedDayToday {
-    return _isSameDay(_selectedDay, DateTime.now());
-  }
-
-  bool get _canGoToNextDay {
-    final today = _dateOnly(DateTime.now());
-    return _dateOnly(_selectedDay).isBefore(today);
-  }
-
-  List<Punch> get _selectedDayPunches {
-    final punches = _allPunches.where((punch) {
-      return _isSameDay(punch.timestamp, _selectedDay);
-    }).toList();
-
-    punches.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-    return punches;
-  }
-
-  Punch? get _lastPunchOfSelectedDay {
-    final punches = _selectedDayPunches;
-
-    if (punches.isEmpty) {
-      return null;
-    }
-
-    return punches.last;
-  }
-
-  PunchType get _nextPunchType {
-    final lastPunch = _lastPunchOfSelectedDay;
-
-    if (lastPunch == null) {
-      return PunchType.entrata;
-    }
-
-    if (lastPunch.type == PunchType.entrata) {
-      return PunchType.uscita;
-    }
-
-    return PunchType.entrata;
-  }
-
-  String get _buttonText {
-    return _nextPunchType == PunchType.entrata
-        ? 'Aggiungi Entrata'
-        : 'Aggiungi Uscita';
-  }
-
-  String get _quickPunchButtonText {
-    final now = TimeOfDay.now();
-    final hour = now.hour.toString().padLeft(2, '0');
-    final minute = now.minute.toString().padLeft(2, '0');
-    final type = _nextPunchType == PunchType.entrata ? 'Entrata' : 'Uscita';
-    return 'Timbratura rapida ($type - $hour:$minute)';
-  }
-
-  IconData get _buttonIcon {
-    return _nextPunchType == PunchType.entrata ? Icons.login : Icons.logout;
-  }
-
-  Color get _buttonColor {
-    return _nextPunchType == PunchType.entrata ? Colors.green : Colors.red;
-  }
-
-  TimeOfDay? get _minimumAllowedTime {
-    final lastPunch = _lastPunchOfSelectedDay;
-
-    if (lastPunch == null) {
-      return null;
-    }
-
-    return TimeOfDay(
-      hour: lastPunch.timestamp.hour,
-      minute: lastPunch.timestamp.minute,
-    );
-  }
-
-  TimeOfDay? get _maximumAllowedTime {
-    if (!_isSelectedDayToday) {
-      return null;
-    }
-
-    final now = DateTime.now();
-
-    return TimeOfDay(hour: now.hour, minute: now.minute);
-  }
-
-  bool get _hasAnyValidTimeAvailable {
-    final minTime = _minimumAllowedTime;
-    final maxTime = _maximumAllowedTime;
-
-    if (minTime == null || maxTime == null) {
-      return true;
-    }
-
-    return _timeOfDayToMinutes(minTime) < _timeOfDayToMinutes(maxTime);
-  }
-
-  Future<void> _selectDay() async {
-    final today = _dateOnly(DateTime.now());
-
-    final selectedDate = await showDatePicker(
-      context: context,
-      initialDate: _selectedDay.isAfter(today) ? today : _selectedDay,
-      firstDate: DateTime(2020),
-      lastDate: today,
-      selectableDayPredicate: (date) => _settings.isWorkingDay(date),
-    );
-
-    if (selectedDate == null) {
-      return;
-    }
-
-    setState(() {
-      _selectedDay = _dateOnly(selectedDate);
-    });
-    _loadDayOptions();
-  }
-
-  void _goToPreviousDay() {
-    setState(() {
-      _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
-    });
-    // Skip non-working days backwards
-    while (!_settings.isWorkingDay(_selectedDay)) {
-      _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
-    }
-    _loadDayOptions();
-  }
-
-  void _goToNextDay() {
-    final today = _dateOnly(DateTime.now());
-    var nextDay = _dateOnly(_selectedDay.add(const Duration(days: 1)));
-
-    // Skip non-working days forwards
-    while (!_settings.isWorkingDay(nextDay) && !nextDay.isAfter(today)) {
-      nextDay = _dateOnly(nextDay.add(const Duration(days: 1)));
-    }
-
-    if (nextDay.isAfter(today)) {
-      return;
-    }
-
-    setState(() {
-      _selectedDay = nextDay;
-    });
-    _loadDayOptions();
-  }
-
-  Future<void> _registerPunch() async {
-    if (!_hasAnyValidTimeAvailable) {
-      final maxTime = _maximumAllowedTime;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            maxTime == null
-                ? 'Non ci sono orari validi disponibili'
-                : 'Non puoi aggiungere una timbratura: l’ultima timbratura è già alle ${_formatTimeOfDay(maxTime)} o dopo.',
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
-
-      return;
-    }
-
-    final minTime = _minimumAllowedTime;
-    final maxTime = _maximumAllowedTime;
-
-    final suggestedTime = _getSuggestedInitialTime(
-      minTime: minTime,
-      maxTime: maxTime,
-    );
-
-    final selectedTime = await _showWheelTimePicker(
-      initialTime: suggestedTime,
-      minTime: minTime,
-      maxTime: maxTime,
-    );
-
-    if (selectedTime == null) {
-      return;
-    }
-
-    final isValid = _isTimeValid(
-      selectedTime: selectedTime,
-      minTime: minTime,
-      maxTime: maxTime,
-    );
-
-    if (!isValid) {
       if (!mounted) return;
+      final action = await _showImportDialog(punches.length);
+      if (action == null) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _getTimeValidationMessage(
-                  selectedTime: selectedTime,
-                  minTime: minTime,
-                  maxTime: maxTime,
-                ) ??
-                'Orario non valido',
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
+      await ref
+          .read(punchesProvider.notifier)
+          .importPunches(punches, replace: action == 'replace');
 
-      return;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(action == 'replace'
+            ? '${punches.length} timbrature importate (sostituite)'
+            : 'Timbrature unite con successo'),
+      ));
+    } on PlatformException {
+      // Nessun file aperto via intent
     }
-
-    final selectedDateTime = DateTime(
-      _selectedDay.year,
-      _selectedDay.month,
-      _selectedDay.day,
-      selectedTime.hour,
-      selectedTime.minute,
-    );
-
-    await _savePunchAndNotify(selectedDateTime);
   }
 
-  Future<void> _quickRegisterPunch() async {
-    await _savePunchAndNotify(DateTime.now());
-  }
-
-  Future<void> _savePunchAndNotify(DateTime timestamp) async {
-    final punch = Punch(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      type: _nextPunchType,
-      timestamp: timestamp,
-    );
-
-    await _storageService.savePunch(punch);
-    await _loadPunches();
-
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          punch.type == PunchType.entrata
-              ? 'Timbratura di entrata registrata'
-              : 'Timbratura di uscita registrata',
-        ),
+  Future<String?> _showImportDialog(int count) {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Importa timbrature'),
+        content: Text('Trovate $count timbrature.\nCosa vuoi fare?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annulla')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'merge'),
+              child: const Text('Unisci')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'replace'),
+              child: const Text('Sostituisci')),
+        ],
       ),
     );
   }
+
+  // ── Day navigation ──────────────────────────────────────────────────────────
+
+  void _goToPreviousDay(WorkSettings settings) {
+    var day = _dateOnly(
+        ref.read(selectedDayProvider).subtract(const Duration(days: 1)));
+    while (!settings.isWorkingDay(day)) {
+      day = _dateOnly(day.subtract(const Duration(days: 1)));
+    }
+    ref.read(selectedDayProvider.notifier).state = day;
+  }
+
+  void _goToNextDay(WorkSettings settings) {
+    final today = _dateOnly(DateTime.now());
+    var next = _dateOnly(
+        ref.read(selectedDayProvider).add(const Duration(days: 1)));
+    while (!settings.isWorkingDay(next) && !next.isAfter(today)) {
+      next = _dateOnly(next.add(const Duration(days: 1)));
+    }
+    if (next.isAfter(today)) return;
+    ref.read(selectedDayProvider.notifier).state = next;
+  }
+
+  Future<void> _selectDay(WorkSettings settings) async {
+    final today = _dateOnly(DateTime.now());
+    final current = ref.read(selectedDayProvider);
+    final selected = await showModalBottomSheet<DateTime>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => CalendarPickerSheet(
+        initialDay: current.isAfter(today) ? today : current,
+        firstDay: DateTime(2020),
+        lastDay: today,
+        settings: settings,
+      ),
+    );
+    if (selected == null) return;
+    ref.read(selectedDayProvider.notifier).state = _dateOnly(selected);
+  }
+
+  // ── Punch actions ───────────────────────────────────────────────────────────
+
+  Future<void> _registerPunch({
+    required List<Punch> dayPunches,
+    required bool isToday,
+  }) async {
+    final minTime = _minimumAllowedTime(dayPunches);
+    final maxTime = isToday ? TimeOfDay.now() : null;
+
+    if (!_hasAnyValidTime(minTime, maxTime)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(maxTime == null
+            ? 'Non ci sono orari validi disponibili'
+            : 'Non puoi aggiungere una timbratura: l\'ultima è già alle ${_formatTimeOfDay(maxTime)} o dopo.'),
+        backgroundColor: Colors.red,
+      ));
+      return;
+    }
+
+    final suggested = _getSuggestedTime(
+        minTime: minTime, maxTime: maxTime, isToday: isToday);
+    final selected = await _showWheelTimePicker(
+        initialTime: suggested, minTime: minTime, maxTime: maxTime);
+    if (selected == null) return;
+
+    if (!_isTimeValid(selected, minTime, maxTime)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_timeValidationMessage(selected, minTime, maxTime) ??
+            'Orario non valido'),
+        backgroundColor: Colors.red,
+      ));
+      return;
+    }
+
+    final day = ref.read(selectedDayProvider);
+    final timestamp = DateTime(
+        day.year, day.month, day.day, selected.hour, selected.minute);
+    await _savePunch(timestamp, dayPunches);
+  }
+
+  Future<void> _quickRegisterPunch(List<Punch> dayPunches) async {
+    await _savePunch(DateTime.now(), dayPunches);
+  }
+
+  Future<void> _savePunch(
+      DateTime timestamp, List<Punch> dayPunches) async {
+    final type = _nextPunchType(dayPunches);
+    final punch = Punch(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      type: type,
+      timestamp: timestamp,
+    );
+    await ref.read(punchesProvider.notifier).add(punch);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(type == PunchType.entrata
+          ? 'Timbratura di entrata registrata'
+          : 'Timbratura di uscita registrata'),
+    ));
+  }
+
+  Future<void> _deletePunch(String id) async {
+    await ref.read(punchesProvider.notifier).delete(id);
+  }
+
+  Future<void> _editPunch(Punch punch, List<Punch> dayPunches) async {
+    final index = dayPunches.indexOf(punch);
+    final isToday = _isSameDay(punch.timestamp, DateTime.now());
+
+    // Il minimo è la timbratura precedente, il massimo è quella successiva
+    // (o adesso se è oggi e siamo all'ultima)
+    final TimeOfDay? minTime = index > 0
+        ? TimeOfDay(
+            hour: dayPunches[index - 1].timestamp.hour,
+            minute: dayPunches[index - 1].timestamp.minute)
+        : null;
+
+    final TimeOfDay? maxTime = index < dayPunches.length - 1
+        ? TimeOfDay(
+            hour: dayPunches[index + 1].timestamp.hour,
+            minute: dayPunches[index + 1].timestamp.minute)
+        : isToday
+            ? TimeOfDay.now()
+            : null;
+
+    final current = TimeOfDay(
+        hour: punch.timestamp.hour, minute: punch.timestamp.minute);
+
+    final selected = await _showWheelTimePicker(
+      initialTime: current,
+      minTime: minTime,
+      maxTime: maxTime,
+    );
+    if (selected == null) return;
+
+    final day = ref.read(selectedDayProvider);
+    final newTimestamp = DateTime(
+        day.year, day.month, day.day, selected.hour, selected.minute);
+
+    final updated = Punch(
+        id: punch.id, type: punch.type, timestamp: newTimestamp, note: punch.note);
+
+    await ref.read(punchesProvider.notifier).delete(punch.id);
+    await ref.read(punchesProvider.notifier).add(updated);
+  }
+
+  // ── Day options ─────────────────────────────────────────────────────────────
+
+  Future<void> _setSmartWorking(bool value, DayOptions current) async {
+    final day = ref.read(selectedDayProvider);
+    final updated = value
+        ? current.copyWith(smartWorking: true, lunchBreakEnabled: false)
+        : current.copyWith(smartWorking: false);
+    await ref.read(dayOptionsProvider(day).notifier).save(updated);
+  }
+
+  Future<void> _setLunchBreak(bool value, DayOptions current) async {
+    final day = ref.read(selectedDayProvider);
+    await ref
+        .read(dayOptionsProvider(day).notifier)
+        .save(current.copyWith(lunchBreakEnabled: value));
+  }
+
+  Future<void> _setHoliday(bool value, DayOptions current) async {
+    final day = ref.read(selectedDayProvider);
+    final updated = current.copyWith(holiday: value);
+    await ref.read(dayOptionsProvider(day).notifier).save(updated);
+  }
+
+  // ── Time helpers ────────────────────────────────────────────────────────────
+
+  PunchType _nextPunchType(List<Punch> dayPunches) {
+    if (dayPunches.isEmpty) return PunchType.entrata;
+    return dayPunches.last.type == PunchType.entrata
+        ? PunchType.uscita
+        : PunchType.entrata;
+  }
+
+  TimeOfDay? _minimumAllowedTime(List<Punch> dayPunches) {
+    if (dayPunches.isEmpty) return null;
+    final last = dayPunches.last;
+    return TimeOfDay(
+        hour: last.timestamp.hour, minute: last.timestamp.minute);
+  }
+
+  bool _hasAnyValidTime(TimeOfDay? min, TimeOfDay? max) {
+    if (min == null || max == null) return true;
+    return _toMinutes(min) < _toMinutes(max);
+  }
+
+  TimeOfDay _getSuggestedTime({
+    required TimeOfDay? minTime,
+    required TimeOfDay? maxTime,
+    required bool isToday,
+  }) {
+    TimeOfDay t;
+    if (minTime != null && _toMinutes(minTime) >= _toMinutes(TimeOfDay.now())) {
+      final next = DateTime.now()
+          .copyWith(hour: minTime.hour, minute: minTime.minute)
+          .add(const Duration(minutes: 1));
+      t = TimeOfDay(hour: next.hour, minute: next.minute);
+    } else if (isToday) {
+      t = TimeOfDay.now();
+    } else {
+      t = const TimeOfDay(hour: 9, minute: 0);
+    }
+    if (maxTime != null && _toMinutes(t) > _toMinutes(maxTime)) t = maxTime;
+    return t;
+  }
+
+  bool _isTimeValid(TimeOfDay t, TimeOfDay? min, TimeOfDay? max) {
+    if (min != null && _toMinutes(t) <= _toMinutes(min)) return false;
+    if (max != null && _toMinutes(t) > _toMinutes(max)) return false;
+    return true;
+  }
+
+  String? _timeValidationMessage(
+      TimeOfDay t, TimeOfDay? min, TimeOfDay? max) {
+    if (min != null && _toMinutes(t) <= _toMinutes(min)) {
+      return 'L\'orario deve essere successivo all\'ultima timbratura: ${_formatTimeOfDay(min)}';
+    }
+    if (max != null && _toMinutes(t) > _toMinutes(max)) {
+      return 'Per oggi non puoi inserire un orario successivo all\'ora attuale: ${_formatTimeOfDay(max)}';
+    }
+    return null;
+  }
+
+  int _toMinutes(TimeOfDay t) => t.hour * 60 + t.minute;
 
   Future<TimeOfDay?> _showWheelTimePicker({
     required TimeOfDay initialTime,
     required TimeOfDay? minTime,
     required TimeOfDay? maxTime,
   }) {
+    final day = ref.read(selectedDayProvider);
     return showModalBottomSheet<TimeOfDay>(
       context: context,
       isScrollControlled: true,
@@ -464,426 +358,301 @@ class _HomeScreenState extends State<HomeScreen> {
         initialTime: initialTime,
         minTime: minTime,
         maxTime: maxTime,
-        dateLabel: _formatDate(_selectedDay),
+        dateLabel: _formatDate(day),
         isTimeValid: _isTimeValid,
-        getTimeValidationMessage: _getTimeValidationMessage,
+        getTimeValidationMessage: _timeValidationMessage,
       ),
     );
   }
 
-  TimeOfDay _getSuggestedInitialTime({
-    required TimeOfDay? minTime,
-    required TimeOfDay? maxTime,
-  }) {
-    TimeOfDay suggestedTime;
-    TimeOfDay actualTime = TimeOfDay.now();
+  // ── Format helpers ──────────────────────────────────────────────────────────
 
-    if (minTime != null && minTime.compareTo(actualTime) > 0) {
-      final lastPunchDateTime = DateTime(
-        _selectedDay.year,
-        _selectedDay.month,
-        _selectedDay.day,
-        minTime.hour,
-        minTime.minute,
-      );
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
-      final nextMinute = lastPunchDateTime.add(const Duration(minutes: 1));
+  String _formatTime(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
-      suggestedTime = TimeOfDay(
-        hour: nextMinute.hour,
-        minute: nextMinute.minute,
-      );
-    } else if (_isSelectedDayToday) {
-      suggestedTime = TimeOfDay.now();
-    } else {
-      suggestedTime = const TimeOfDay(hour: 9, minute: 0);
-    }
+  String _formatTimeOfDay(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-    if (maxTime != null &&
-        _timeOfDayToMinutes(suggestedTime) > _timeOfDayToMinutes(maxTime)) {
-      suggestedTime = maxTime;
-    }
-
-    return suggestedTime;
-  }
-
-  int _timeOfDayToMinutes(TimeOfDay time) {
-    return time.hour * 60 + time.minute;
-  }
-
-  bool _isTimeAfter(TimeOfDay a, TimeOfDay b) {
-    return _timeOfDayToMinutes(a) > _timeOfDayToMinutes(b);
-  }
-
-  bool _isTimeValid({
-    required TimeOfDay selectedTime,
-    required TimeOfDay? minTime,
-    required TimeOfDay? maxTime,
-  }) {
-    if (minTime != null && !_isTimeAfter(selectedTime, minTime)) {
-      return false;
-    }
-
-    if (maxTime != null &&
-        _timeOfDayToMinutes(selectedTime) > _timeOfDayToMinutes(maxTime)) {
-      return false;
-    }
-
-    return true;
-  }
-
-  String? _getTimeValidationMessage({
-    required TimeOfDay selectedTime,
-    required TimeOfDay? minTime,
-    required TimeOfDay? maxTime,
-  }) {
-    if (minTime != null && !_isTimeAfter(selectedTime, minTime)) {
-      return 'L’orario deve essere successivo all’ultima timbratura: ${_formatTimeOfDay(minTime)}';
-    }
-
-    if (maxTime != null &&
-        _timeOfDayToMinutes(selectedTime) > _timeOfDayToMinutes(maxTime)) {
-      return 'Per oggi non puoi inserire un orario successivo all’ora attuale: ${_formatTimeOfDay(maxTime)}';
-    }
-
-    if (minTime != null && maxTime != null) {
-      return 'Orario valido tra ${_formatTimeOfDay(minTime)} e ${_formatTimeOfDay(maxTime)}';
-    }
-
-    if (minTime != null) {
-      return 'Orario successivo a ${_formatTimeOfDay(minTime)}';
-    }
-
-    if (maxTime != null) {
-      return 'Orario massimo consentito: ${_formatTimeOfDay(maxTime)}';
-    }
-
-    return null;
-  }
-
-  Duration _truncateSeconds(Duration d) {
-    return Duration(minutes: d.inMinutes);
-  }
-
-  Duration _calculateWorkedDuration() {
-    final punches = _selectedDayPunches;
-
-    Duration total = Duration.zero;
-    Punch? currentEntry;
-
-    for (final punch in punches) {
-      if (punch.type == PunchType.entrata) {
-        currentEntry = punch;
-      } else if (punch.type == PunchType.uscita && currentEntry != null) {
-        total += punch.timestamp.difference(currentEntry.timestamp);
-        currentEntry = null;
-      }
-    }
-
-    return _truncateSeconds(total);
-  }
-
-  /// Total gap time between uscita→entrata pairs (actual break taken).
-  Duration _calculateBreaksTaken() {
-    final punches = _selectedDayPunches;
-    Duration total = Duration.zero;
-
-    for (int i = 0; i < punches.length - 1; i++) {
-      if (punches[i].type == PunchType.uscita &&
-          punches[i + 1].type == PunchType.entrata) {
-        total += punches[i + 1].timestamp.difference(punches[i].timestamp);
-      }
-    }
-
-    return _truncateSeconds(total);
-  }
-
-  /// When lunch break is enabled, enforce the minimum lunch deduction.
-  /// If actual breaks < min lunch, deduct the difference from worked hours.
-  Duration get _lunchDeduction {
-    if (!_dayOptions.lunchBreakEnabled || _dayOptions.smartWorking) {
-      return Duration.zero;
-    }
-
-    final minLunch = Duration(minutes: _settings.minLunchBreakMinutes);
-    final breaksTaken = _calculateBreaksTaken();
-
-    if (breaksTaken >= minLunch) {
-      return Duration.zero;
-    }
-
-    return minLunch - breaksTaken;
-  }
-
-  Duration get _effectiveWorkedDuration {
-    if (_dayOptions.holiday) return Duration.zero;
-    if (_dayOptions.smartWorking) {
-      return _expectedWorkDuration;
-    }
-    final worked = _calculateWorkedDuration();
-    final deduction = _lunchDeduction;
-    final net = worked - deduction;
-    return net.isNegative ? Duration.zero : net;
-  }
-
-  Duration get _expectedWorkDuration {
-    if (_dayOptions.holiday) return Duration.zero;
-    return _settings.workDurationFor(_selectedDay);
-  }
-
-  Duration get _remainingDuration {
-    final worked = _effectiveWorkedDuration;
-    final expected = _expectedWorkDuration;
-    final remaining = expected - worked;
-    return remaining.isNegative ? Duration.zero : remaining;
-  }
-
-  Duration get _excessDuration {
-    final worked = _effectiveWorkedDuration;
-    final expected = _expectedWorkDuration;
-    final excess = worked - expected;
-    return excess.isNegative ? Duration.zero : excess;
-  }
-
-  bool get _isSelectedDayWorkingDay {
-    return _settings.isWorkingDay(_selectedDay);
-  }
-
-  _DayMode get _dayMode {
-    if (_dayOptions.holiday) return _DayMode.holiday;
-    if (_dayOptions.smartWorking) return _DayMode.smartWorking;
-    if (!_isSelectedDayWorkingDay) return _DayMode.nonWorkingDay;
-    return _DayMode.normal;
-  }
-
-  bool get _hasOpenPunch {
-    final lastPunch = _lastPunchOfSelectedDay;
-    return lastPunch != null && lastPunch.type == PunchType.entrata;
-  }
-
-  /// Calculate the suggested exit time to complete the day.
-  /// Returns null if there's no open punch or it's not a working day.
-  DateTime? get _suggestedExitTime {
-    if (!_hasOpenPunch || !_isSelectedDayWorkingDay || _dayOptions.smartWorking) {
-      return null;
-    }
-
-    final lastPunch = _lastPunchOfSelectedDay!;
-    final expected = _expectedWorkDuration;
-    final closedWork = _calculateWorkedDuration();
-    final breaksTaken = _calculateBreaksTaken();
-    final needed = expected - closedWork;
-
-    if (needed <= Duration.zero) {
-      return null;
-    }
-
-    // If lunch is enabled and breaks taken so far are less than the minimum,
-    // add the remaining lunch time the user still needs to take.
-    Duration lunchToAdd = Duration.zero;
-    if (_dayOptions.lunchBreakEnabled) {
-      final minLunch = Duration(minutes: _settings.minLunchBreakMinutes);
-      if (breaksTaken < minLunch) {
-        lunchToAdd = minLunch - breaksTaken;
-      }
-    }
-
-    return lastPunch.timestamp.add(needed + lunchToAdd);
-  }
-
-  Future<void> _deletePunch(String id) async {
-    await _storageService.deletePunch(id);
-    await _loadPunches();
-  }
-
-  String _formatDate(DateTime dateTime) {
-    final day = dateTime.day.toString().padLeft(2, '0');
-    final month = dateTime.month.toString().padLeft(2, '0');
-    final year = dateTime.year.toString();
-
-    return '$day/$month/$year';
+  String _formatDuration(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60);
+    return '${h}h ${m.toString().padLeft(2, '0')}m';
   }
 
   String _dayName(int weekday) {
     const names = {
-      1: 'Lunedì',
-      2: 'Martedì',
-      3: 'Mercoledì',
-      4: 'Giovedì',
-      5: 'Venerdì',
-      6: 'Sabato',
-      7: 'Domenica',
+      1: 'Lunedì', 2: 'Martedì', 3: 'Mercoledì', 4: 'Giovedì',
+      5: 'Venerdì', 6: 'Sabato', 7: 'Domenica',
     };
     return names[weekday] ?? '';
   }
 
-  String _formatTime(DateTime dateTime) {
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-
-    return '$hour:$minute';
-  }
-
-  String _formatTimeOfDay(TimeOfDay time) {
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
-
-    return '$hour:$minute';
-  }
-
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-
-    return '${hours}h ${minutes.toString().padLeft(2, '0')}m';
-  }
+  // ── Build ───────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final day = ref.watch(selectedDayProvider);
+    final settingsAsync = ref.watch(settingsProvider);
+    final punchesAsync = ref.watch(punchesProvider);
+    final optionsAsync = ref.watch(dayOptionsProvider(day));
+    final resultAsync = ref.watch(selectedDayResultProvider);
+
+    final isLoading = settingsAsync is AsyncLoading ||
+        punchesAsync is AsyncLoading ||
+        optionsAsync is AsyncLoading;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Timbrature Badge'),
-      ),
-      drawer: Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            const DrawerHeader(
-              decoration: BoxDecoration(
-                color: Colors.blueGrey,
-              ),
-              child: Text(
-                'Timbrature Badge',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.settings),
-              title: const Text('Impostazioni'),
-              onTap: () async {
-                Navigator.of(context).pop();
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
-                await _loadData();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.bar_chart),
-              title: const Text('Statistiche'),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const StatsScreen()),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Storico'),
-              onTap: () async {
-                Navigator.of(context).pop();
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const HistoryScreen()),
-                );
-                await _loadPunches();
-              },
-            ),
-          ],
-        ),
-      ),
-      body: _isLoading
+      appBar: AppBar(title: const Text('Timbrature Badge')),
+      drawer: _buildDrawer(),
+      body: isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  _buildDaySelector(),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        _buildSwitches(),
-                        const SizedBox(height: 12),
-                        _buildWorkedDurationCard(),
-                        _buildActionButtons(),
-                        if (!_hasAnyValidTimeAvailable && !_dayOptions.holiday && !_dayOptions.smartWorking)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Non ci sono orari validi disponibili per aggiungere una nuova timbratura.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.red.shade700,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 20),
-                        _buildPunchList(),
-                      ],
-                    ),
-                  ),
-                ],
+          : settingsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Errore: $e')),
+              data: (settings) => punchesAsync.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (e, _) => Center(child: Text('Errore: $e')),
+                data: (allPunches) => optionsAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text('Errore: $e')),
+                  data: (options) {
+                    final dayPunches = allPunches
+                        .where((p) => _isSameDay(p.timestamp, day))
+                        .toList();
+                    final isToday = _isSameDay(day, DateTime.now());
+                    final canGoNext =
+                        _dateOnly(day).isBefore(_dateOnly(DateTime.now()));
+                    final dayMode = _dayMode(options, settings, day);
+
+                    return _buildBody(
+                      day: day,
+                      settings: settings,
+                      options: options,
+                      dayPunches: dayPunches,
+                      resultAsync: resultAsync,
+                      isToday: isToday,
+                      canGoNext: canGoNext,
+                      dayMode: dayMode,
+                    );
+                  },
+                ),
               ),
             ),
     );
   }
 
-  Widget _buildDaySelector() {
+  Widget _buildDrawer() {
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          const DrawerHeader(
+            decoration: BoxDecoration(color: Colors.blueGrey),
+            child: Text('Timbrature Badge',
+                style: TextStyle(color: Colors.white, fontSize: 24)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings),
+            title: const Text('Impostazioni'),
+            onTap: () async {
+              Navigator.of(context).pop();
+              await Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+              ref.invalidate(settingsProvider);
+              ref.invalidate(punchesProvider);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.bar_chart),
+            title: const Text('Statistiche'),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const StatsScreen()));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.history),
+            title: const Text('Storico'),
+            onTap: () async {
+              Navigator.of(context).pop();
+              await Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const HistoryScreen()));
+              ref.invalidate(punchesProvider);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.import_export),
+            title: const Text('Dati'),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const DataScreen()));
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody({
+    required DateTime day,
+    required WorkSettings settings,
+    required DayOptions options,
+    required List<Punch> dayPunches,
+    required AsyncValue<DayResult> resultAsync,
+    required bool isToday,
+    required bool canGoNext,
+    required _DayMode dayMode,
+  }) {
+    final minTime = _minimumAllowedTime(dayPunches);
+    final maxTime = isToday ? TimeOfDay.now() : null;
+    final hasValidTime = _hasAnyValidTime(minTime, maxTime);
+
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        children: [
+          _buildDaySelector(
+              day: day,
+              settings: settings,
+              canGoNext: canGoNext,
+              isToday: isToday),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView(
+              children: [
+                _buildSwitches(options),
+                const SizedBox(height: 12),
+                _buildWorkedCard(resultAsync, dayMode),
+                if (dayMode == _DayMode.normal) ...[
+                  _buildActionButtons(
+                    dayPunches: dayPunches,
+                    isToday: isToday,
+                    hasValidTime: hasValidTime,
+                    options: options,
+                  ),
+                  if (!hasValidTime)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Non ci sono orari validi disponibili per aggiungere una nuova timbratura.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Colors.red.shade700, fontSize: 13),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 20),
+                _buildPunchList(dayPunches, dayMode),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  DateTime _nearestWorkingDay(WorkSettings settings) {
+    var day = _dateOnly(DateTime.now());
+    while (!settings.isWorkingDay(day)) {
+      day = _dateOnly(day.subtract(const Duration(days: 1)));
+    }
+    return day;
+  }
+
+  void _goToToday(WorkSettings settings) {
+    ref.read(selectedDayProvider.notifier).state =
+        _nearestWorkingDay(settings);
+  }
+
+
+  Widget _buildDaySelector({
+    required DateTime day,
+    required WorkSettings settings,
+    required bool canGoNext,
+    required bool isToday,
+  }) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
+        child: Column(
           children: [
-            IconButton(
-              onPressed: _goToPreviousDay,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: InkWell(
-                onTap: _selectDay,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      Text(
-                        _dayName(_selectedDay.weekday),
-                        style: const TextStyle(fontSize: 13, color: Colors.grey),
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => _goToPreviousDay(settings),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _selectDay(settings),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          Text(_dayName(day.weekday),
+                              style: const TextStyle(
+                                  fontSize: 13, color: Colors.grey)),
+                          const SizedBox(height: 4),
+                          Text(_formatDate(day),
+                              style: Theme.of(context).textTheme.titleLarge),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _formatDate(_selectedDay),
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                IconButton(
+                  onPressed: canGoNext ? () => _goToNextDay(settings) : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
             ),
-            IconButton(
-              onPressed: _canGoToNextDay ? _goToNextDay : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
+            Builder(builder: (context) {
+              final target = _nearestWorkingDay(settings);
+              if (day == target) return const SizedBox.shrink();
+              final isActuallyToday = _isSameDay(target, DateTime.now());
+              final label = isActuallyToday
+                  ? 'Torna ad oggi'
+                  : 'Torna a ${_dayName(target.weekday)} ${_formatDate(target)}';
+              return Column(
+                children: [
+                  const Divider(height: 1),
+                  TextButton.icon(
+                    onPressed: () => _goToToday(settings),
+                    icon: const Icon(Icons.today, size: 16),
+                    label: Text(label),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              );
+            }),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSwitches() {
-    // Build a summary for the collapsed state
-    final List<String> activeOptions = [];
-    if (_dayOptions.holiday) activeOptions.add('Festivo');
-    if (_dayOptions.smartWorking) activeOptions.add('Smart Working');
-    if (_dayOptions.lunchBreakEnabled && !_dayOptions.smartWorking && !_dayOptions.holiday) {
-      activeOptions.add('Pausa pranzo');
+  Widget _buildSwitches(DayOptions options) {
+    final List<String> active = [];
+    if (options.holiday) active.add('Festivo');
+    if (options.smartWorking) active.add('Smart Working');
+    if (options.lunchBreakEnabled &&
+        !options.smartWorking &&
+        !options.holiday) {
+      active.add('Pausa pranzo');
     }
-    final subtitle = activeOptions.isEmpty ? 'Nessuna opzione attiva' : activeOptions.join(' • ');
+    final subtitle =
+        active.isEmpty ? 'Nessuna opzione attiva' : active.join(' • ');
 
     return Card(
       child: ExpansionTile(
@@ -891,46 +660,45 @@ class _HomeScreenState extends State<HomeScreen> {
         collapsedShape: const Border(),
         leading: const Icon(Icons.tune),
         title: const Text('Opzioni giornata'),
-        subtitle: Text(subtitle, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+        subtitle: Text(subtitle,
+            style:
+                TextStyle(color: Colors.grey.shade600, fontSize: 13)),
         children: [
           SwitchListTile(
             title: const Text('Festivo / Ferie'),
             subtitle: const Text('Escludi questo giorno dai calcoli'),
             secondary: const Icon(Icons.beach_access),
-            value: _dayOptions.holiday,
-            onChanged: (value) => _setHoliday(value),
+            value: options.holiday,
+            onChanged: (v) => _setHoliday(v, options),
           ),
           SwitchListTile(
             title: const Text('Smart Working'),
-            subtitle: const Text('Imposta automaticamente le ore lavorative'),
+            subtitle:
+                const Text('Imposta automaticamente le ore lavorative'),
             secondary: const Icon(Icons.home_work),
-            value: _dayOptions.smartWorking,
-            onChanged: _dayOptions.holiday
+            value: options.smartWorking,
+            onChanged: options.holiday
                 ? null
-                : (value) => _setSmartWorking(value),
+                : (v) => _setSmartWorking(v, options),
           ),
           SwitchListTile(
             title: const Text('Pausa pranzo'),
-            subtitle: Text(
-              _dayOptions.smartWorking
-                  ? 'Disabilitata in smart working'
-                  : 'Includi la pausa pranzo nel calcolo',
-            ),
+            subtitle: Text(options.smartWorking
+                ? 'Disabilitata in smart working'
+                : 'Includi la pausa pranzo nel calcolo'),
             secondary: const Icon(Icons.restaurant),
-            value: _dayOptions.lunchBreakEnabled,
-            onChanged: _dayOptions.smartWorking || _dayOptions.holiday
+            value: options.lunchBreakEnabled,
+            onChanged: options.smartWorking || options.holiday
                 ? null
-                : (value) => _setLunchBreak(value),
+                : (v) => _setLunchBreak(v, options),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildWorkedDurationCard() {
-    final workedDuration = _effectiveWorkedDuration;
-    final expected = _expectedWorkDuration;
-
+  Widget _buildWorkedCard(
+      AsyncValue<DayResult> resultAsync, _DayMode dayMode) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -942,14 +710,25 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Totale lavorato',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  const Text('Totale lavorato',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  resultAsync.when(
+                    loading: () =>
+                        const SizedBox(height: 16, width: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                    error: (e, _) =>
+                        Text('Errore', style: TextStyle(color: Colors.red)),
+                    data: (result) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            '${_formatDuration(result.worked)} / ${_formatDuration(result.expected)}'),
+                        const SizedBox(height: 4),
+                        ..._buildStatusLines(result, dayMode),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  Text('${_formatDuration(workedDuration)} / ${_formatDuration(expected)}'),
-                  const SizedBox(height: 4),
-                  ..._buildDayStatusLines(),
                 ],
               ),
             ),
@@ -959,61 +738,79 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Widget> _buildDayStatusLines() {
-    switch (_dayMode) {
+  List<Widget> _buildStatusLines(DayResult result, _DayMode dayMode) {
+    switch (dayMode) {
       case _DayMode.holiday:
         return [
-          const Text('Giorno di ferie attivo', style: TextStyle(color: Colors.blue)),
+          const Text('Giorno di ferie attivo',
+              style: TextStyle(color: Colors.blue))
         ];
-
       case _DayMode.smartWorking:
         return [
-          const Text('Smart Working attivo', style: TextStyle(color: Colors.blue)),
+          const Text('Smart Working attivo',
+              style: TextStyle(color: Colors.blue))
         ];
-
       case _DayMode.nonWorkingDay:
         return [
-          const Text('Giorno non lavorativo', style: TextStyle(color: Colors.grey)),
+          const Text('Giorno non lavorativo',
+              style: TextStyle(color: Colors.grey))
         ];
-
       case _DayMode.normal:
-        final remaining = _remainingDuration;
-        final excess = _excessDuration;
-        final breaksTaken = _calculateBreaksTaken();
+        final day = ref.read(selectedDayProvider);
+        final allPunches = ref.read(punchesProvider).valueOrNull ?? [];
+        final dayPunches =
+            allPunches.where((p) => _isSameDay(p.timestamp, day)).toList();
+        final hasOpen = dayPunches.isNotEmpty &&
+            dayPunches.last.type == PunchType.entrata;
+
         return [
-          if (remaining > Duration.zero)
-            Text('Rimanente: ${_formatDuration(remaining)}',
+          if (result.remaining > Duration.zero)
+            Text('Rimanente: ${_formatDuration(result.remaining)}',
                 style: TextStyle(color: Colors.blue.shade700)),
-          if (excess > Duration.zero)
-            Text('Straordinario: +${_formatDuration(excess)}',
+          if (result.excess > Duration.zero)
+            Text('Straordinario: +${_formatDuration(result.excess)}',
                 style: TextStyle(color: Colors.purple.shade700)),
-          if (remaining == Duration.zero && excess == Duration.zero)
-            const Text('Giornata completata ✓', style: TextStyle(color: Colors.green)),
-          if (_hasOpenPunch) ...[
-            const Text('Timbratura aperta', style: TextStyle(color: Colors.orange)),
-            if (_suggestedExitTime != null)
+          if (result.remaining == Duration.zero &&
+              result.excess == Duration.zero)
+            const Text('Giornata completata ✓',
+                style: TextStyle(color: Colors.green)),
+          if (hasOpen) ...[
+            const Text('Timbratura aperta',
+                style: TextStyle(color: Colors.orange)),
+            if (result.suggestedExitTime != null)
               Text(
-                'Uscita suggerita: ${_formatTime(_suggestedExitTime!)}',
-                style: TextStyle(color: Colors.teal.shade700, fontWeight: FontWeight.w600),
+                'Uscita suggerita: ${_formatTime(result.suggestedExitTime!)}',
+                style: TextStyle(
+                    color: Colors.teal.shade700,
+                    fontWeight: FontWeight.w600),
               ),
           ],
-          if (_dayOptions.lunchBreakEnabled && _lunchDeduction > Duration.zero)
-            Text('Deduzione pausa pranzo: -${_formatDuration(_lunchDeduction)}',
+          if (result.lunchDeduction > Duration.zero)
+            Text(
+                'Deduzione pausa pranzo: -${_formatDuration(result.lunchDeduction)}',
                 style: TextStyle(color: Colors.red.shade400)),
-          if (_dayOptions.lunchBreakEnabled && _lunchDeduction == Duration.zero && breaksTaken > Duration.zero)
-            Text('Pausa pranzo: ${_formatDuration(breaksTaken)}',
+          if (result.lunchDeduction == Duration.zero &&
+              result.breaksTaken > Duration.zero)
+            Text('Pausa pranzo: ${_formatDuration(result.breaksTaken)}',
                 style: TextStyle(color: Colors.grey.shade600)),
         ];
     }
   }
 
-  Widget _buildActionButtons() {
-    if (_dayMode != _DayMode.normal) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildActionButtons({
+    required List<Punch> dayPunches,
+    required bool isToday,
+    required bool hasValidTime,
+    required DayOptions options,
+  }) {
+    final type = _nextPunchType(dayPunches);
+    final color = type == PunchType.entrata ? Colors.green : Colors.red;
+    final icon = type == PunchType.entrata ? Icons.login : Icons.logout;
+    final label =
+        type == PunchType.entrata ? 'Aggiungi Entrata' : 'Aggiungi Uscita';
 
     final buttonStyle = ElevatedButton.styleFrom(
-      backgroundColor: _buttonColor,
+      backgroundColor: color,
       disabledBackgroundColor: Colors.grey.shade300,
       foregroundColor: Colors.white,
       disabledForegroundColor: Colors.grey.shade600,
@@ -1026,29 +823,37 @@ class _HomeScreenState extends State<HomeScreen> {
           width: double.infinity,
           height: 56,
           child: ElevatedButton.icon(
-            onPressed: _hasAnyValidTimeAvailable ? _registerPunch : null,
-            icon: Icon(_buttonIcon),
+            onPressed: hasValidTime
+                ? () => _registerPunch(
+                    dayPunches: dayPunches, isToday: isToday)
+                : null,
+            icon: Icon(icon),
             label: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(_buttonText, style: const TextStyle(fontSize: 18)),
-            ),
+                fit: BoxFit.scaleDown,
+                child:
+                    Text(label, style: const TextStyle(fontSize: 18))),
             style: buttonStyle,
           ),
         ),
-        if (_isSelectedDayToday && _hasAnyValidTimeAvailable) ...[
+        if (isToday && hasValidTime) ...[
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             height: 56,
             child: ElevatedButton.icon(
-              onPressed: _quickRegisterPunch,
-              icon: Icon(_buttonIcon),
+              onPressed: () => _quickRegisterPunch(dayPunches),
+              icon: Icon(icon),
               label: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
-                  _quickPunchButtonText,
-                  style: const TextStyle(fontSize: 18),
-                ),
+                child: Builder(builder: (_) {
+                  final now = TimeOfDay.now();
+                  final h = now.hour.toString().padLeft(2, '0');
+                  final m = now.minute.toString().padLeft(2, '0');
+                  final t =
+                      type == PunchType.entrata ? 'Entrata' : 'Uscita';
+                  return Text('Timbratura rapida ($t - $h:$m)',
+                      style: const TextStyle(fontSize: 18));
+                }),
               ),
               style: buttonStyle,
             ),
@@ -1058,19 +863,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildPunchList() {
-    if (_dayMode != _DayMode.normal) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildPunchList(List<Punch> dayPunches, _DayMode dayMode) {
+    if (dayMode != _DayMode.normal) return const SizedBox.shrink();
 
-    final dailyPunches = _selectedDayPunches;
-
-    if (dailyPunches.isEmpty) {
+    if (dayPunches.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 24),
-        child: Center(
-          child: Text('Nessuna timbratura per questo giorno'),
-        ),
+        child: Center(child: Text('Nessuna timbratura per questo giorno')),
       );
     }
 
@@ -1083,22 +882,20 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Icon(Icons.list, size: 20),
                 SizedBox(width: 8),
-                Text(
-                  'Timbrature',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
+                Text('Timbrature',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15)),
               ],
             ),
           ),
-          ...dailyPunches.map((punch) {
+          ...dayPunches.map((punch) {
             final isEntry = punch.type == PunchType.entrata;
             return ListTile(
-              leading: Icon(
-                isEntry ? Icons.login : Icons.logout,
-                color: isEntry ? Colors.green : Colors.red,
-              ),
+              leading: Icon(isEntry ? Icons.login : Icons.logout,
+                  color: isEntry ? Colors.green : Colors.red),
               title: Text(isEntry ? 'Entrata' : 'Uscita'),
               subtitle: Text(_formatTime(punch.timestamp)),
+              onTap: () => _editPunch(punch, dayPunches),
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _deletePunch(punch.id),
@@ -1109,23 +906,34 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  // ── Pure helpers ────────────────────────────────────────────────────────────
+
+  _DayMode _dayMode(
+      DayOptions options, WorkSettings settings, DateTime day) {
+    if (options.holiday) return _DayMode.holiday;
+    if (options.smartWorking) return _DayMode.smartWorking;
+    if (!settings.isWorkingDay(day)) return _DayMode.nonWorkingDay;
+    return _DayMode.normal;
+  }
+
+  static DateTime _dateOnly(DateTime dt) =>
+      DateTime(dt.year, dt.month, dt.day);
+
+  static bool _isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
 }
+
+// ── WheelTimePicker ───────────────────────────────────────────────────────────
 
 class _WheelTimePicker extends StatefulWidget {
   final TimeOfDay initialTime;
   final TimeOfDay? minTime;
   final TimeOfDay? maxTime;
   final String dateLabel;
-  final bool Function({
-    required TimeOfDay selectedTime,
-    required TimeOfDay? minTime,
-    required TimeOfDay? maxTime,
-  }) isTimeValid;
-  final String? Function({
-    required TimeOfDay selectedTime,
-    required TimeOfDay? minTime,
-    required TimeOfDay? maxTime,
-  }) getTimeValidationMessage;
+  final bool Function(TimeOfDay, TimeOfDay?, TimeOfDay?) isTimeValid;
+  final String? Function(TimeOfDay, TimeOfDay?, TimeOfDay?)
+      getTimeValidationMessage;
 
   const _WheelTimePicker({
     required this.initialTime,
@@ -1147,17 +955,11 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
   TimeOfDay get _selectedTime =>
       TimeOfDay(hour: _selectedHour, minute: _selectedMinute);
 
-  bool get _isValid => widget.isTimeValid(
-        selectedTime: _selectedTime,
-        minTime: widget.minTime,
-        maxTime: widget.maxTime,
-      );
+  bool get _isValid =>
+      widget.isTimeValid(_selectedTime, widget.minTime, widget.maxTime);
 
   String? get _validationMessage => widget.getTimeValidationMessage(
-        selectedTime: _selectedTime,
-        minTime: widget.minTime,
-        maxTime: widget.maxTime,
-      );
+      _selectedTime, widget.minTime, widget.maxTime);
 
   @override
   Widget build(BuildContext context) {
@@ -1178,16 +980,12 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
             const SizedBox(height: 20),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                'Seleziona orario',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              child: Text('Seleziona orario',
+                  style: Theme.of(context).textTheme.titleLarge),
             ),
             const SizedBox(height: 6),
-            Text(
-              widget.dateLabel,
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
+            Text(widget.dateLabel,
+                style: TextStyle(color: Colors.grey.shade600)),
             const SizedBox(height: 16),
             SizedBox(
               height: 180,
@@ -1195,47 +993,35 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
                 children: [
                   Expanded(
                     child: CupertinoPicker(
-                      scrollController: FixedExtentScrollController(
-                        initialItem: _selectedHour,
-                      ),
+                      scrollController:
+                          FixedExtentScrollController(initialItem: _selectedHour),
                       itemExtent: 44,
-                      onSelectedItemChanged: (value) {
-                        setState(() => _selectedHour = value);
-                      },
-                      children: List.generate(24, (index) {
-                        return Center(
-                          child: Text(
-                            index.toString().padLeft(2, '0'),
-                            style: const TextStyle(fontSize: 24),
-                          ),
-                        );
-                      }),
+                      onSelectedItemChanged: (v) =>
+                          setState(() => _selectedHour = v),
+                      children: List.generate(
+                        24,
+                        (i) => Center(
+                            child: Text(i.toString().padLeft(2, '0'),
+                                style: const TextStyle(fontSize: 24))),
+                      ),
                     ),
                   ),
-                  const Text(
-                    ':',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  const Text(':',
+                      style: TextStyle(
+                          fontSize: 28, fontWeight: FontWeight.bold)),
                   Expanded(
                     child: CupertinoPicker(
                       scrollController: FixedExtentScrollController(
-                        initialItem: _selectedMinute,
-                      ),
+                          initialItem: _selectedMinute),
                       itemExtent: 44,
-                      onSelectedItemChanged: (value) {
-                        setState(() => _selectedMinute = value);
-                      },
-                      children: List.generate(60, (index) {
-                        return Center(
-                          child: Text(
-                            index.toString().padLeft(2, '0'),
-                            style: const TextStyle(fontSize: 24),
-                          ),
-                        );
-                      }),
+                      onSelectedItemChanged: (v) =>
+                          setState(() => _selectedMinute = v),
+                      children: List.generate(
+                        60,
+                        (i) => Center(
+                            child: Text(i.toString().padLeft(2, '0'),
+                                style: const TextStyle(fontSize: 24))),
+                      ),
                     ),
                   ),
                 ],
@@ -1248,7 +1034,8 @@ class _WheelTimePickerState extends State<_WheelTimePicker> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: _isValid ? Colors.grey.shade600 : Colors.red,
-                  fontWeight: _isValid ? FontWeight.normal : FontWeight.w600,
+                  fontWeight:
+                      _isValid ? FontWeight.normal : FontWeight.w600,
                 ),
               ),
             const SizedBox(height: 20),
