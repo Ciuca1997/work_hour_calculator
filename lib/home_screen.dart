@@ -40,8 +40,19 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedDay = _dateOnly(DateTime.now());
-    _loadData().then((_) => _checkOpenedFile());
+
+    _loadData().then((_) {
+      if (!mounted) return;
+      setState(() {
+        _selectedDay = _dateOnly(DateTime.now());
+        while (!_settings.isWorkingDay(_selectedDay)) {
+          _selectedDay = _dateOnly(_selectedDay.subtract(const Duration(days: 1)));
+        }
+      });
+      _loadDayOptions();
+      _checkOpenedFile();
+    });
+
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isSelectedDayToday) setState(() {});
     });
@@ -550,6 +561,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
+  Duration _truncateSeconds(Duration d) {
+    return Duration(minutes: d.inMinutes);
+  }
+
   Duration _calculateWorkedDuration() {
     final punches = _selectedDayPunches;
 
@@ -565,7 +580,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    return total;
+    return _truncateSeconds(total);
   }
 
   /// Total gap time between uscita→entrata pairs (actual break taken).
@@ -580,7 +595,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    return total;
+    return _truncateSeconds(total);
   }
 
   /// When lunch break is enabled, enforce the minimum lunch deduction.
