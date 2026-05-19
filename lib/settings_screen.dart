@@ -54,6 +54,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       final days = Set<int>.from(_settings.workingDays);
       if (days.contains(weekday)) {
+        if (days.length <= 1) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Devi avere almeno un giorno lavorativo'),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
         days.remove(weekday);
         final minutes = Map<int, int>.from(_settings.workMinutesPerDay);
         minutes.remove(weekday);
@@ -97,6 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         initialHours: hours,
         initialMinutes: minutes,
         initialLunchEnabled: lunchDefault,
+        minLunchBreakMinutes: _settings.minLunchBreakMinutes,
       ),
     );
 
@@ -125,6 +135,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         initialHours: 8,
         initialMinutes: 0,
         initialLunchEnabled: true,
+        minLunchBreakMinutes: _settings.minLunchBreakMinutes,
       ),
     );
 
@@ -444,12 +455,14 @@ class _HoursPickerDialog extends StatefulWidget {
   final int initialHours;
   final int initialMinutes;
   final bool initialLunchEnabled;
+  final int minLunchBreakMinutes;
 
   const _HoursPickerDialog({
     required this.dayName,
     required this.initialHours,
     required this.initialMinutes,
     required this.initialLunchEnabled,
+    required this.minLunchBreakMinutes,
   });
 
   @override
@@ -601,8 +614,29 @@ class _HoursPickerDialogState extends State<_HoursPickerDialog> {
         ),
         ElevatedButton(
           onPressed: () {
+            final totalMinutes = _hours * 60 + _minutes;
+            if (totalMinutes <= 0) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Le ore lavorative devono essere maggiori di 0'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+              return;
+            }
+            if (_lunchEnabled && totalMinutes <= widget.minLunchBreakMinutes) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Le ore lavorative devono essere maggiori della pausa pranzo minima (${widget.minLunchBreakMinutes} min)',
+                  ),
+                  backgroundColor: Colors.red,
+                ),
+              );
+              return;
+            }
             Navigator.of(context).pop((
-              minutes: _hours * 60 + _minutes,
+              minutes: totalMinutes,
               lunchEnabled: _lunchEnabled,
             ));
           },
