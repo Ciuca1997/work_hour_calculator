@@ -49,6 +49,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final selected = ref.read(selectedDayProvider);
       if (_isSameDay(selected, DateTime.now())) setState(() {});
     });
+
+    // Keep the exit notification in sync whenever punches/settings change.
+    ref.listenManual(exitNotificationSchedulerProvider, (prev, next) {});
   }
 
   @override

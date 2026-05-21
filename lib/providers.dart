@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:work_hour_calculator/day_options.dart';
 import 'package:work_hour_calculator/day_options_storage_service.dart';
+import 'package:work_hour_calculator/notification_service.dart';
 import 'package:work_hour_calculator/punch.dart';
 import 'package:work_hour_calculator/punch_storage_service.dart';
 import 'package:work_hour_calculator/settings_storage_service.dart';
@@ -134,6 +135,45 @@ final selectedDayResultProvider = Provider<AsyncValue<DayResult>>((ref) {
     options: options,
     settings: settings,
   ));
+});
+
+// ── Exit notification scheduler ───────────────────────────────────────────────
+
+/// Watches today's DayResult + settings and keeps the exit notification in sync.
+/// Must be listened to (e.g. via ProviderScope override or ref.listen in a widget).
+final exitNotificationSchedulerProvider = Provider<void>((ref) {
+  final today = _dateOnly(DateTime.now());
+  final settingsAsync = ref.watch(settingsProvider);
+  final punchesAsync = ref.watch(punchesProvider);
+  final optionsAsync = ref.watch(dayOptionsProvider(today));
+
+  if (!settingsAsync.hasValue || !punchesAsync.hasValue || !optionsAsync.hasValue) {
+    return;
+  }
+
+  final settings = settingsAsync.requireValue;
+
+  if (!settings.exitNotificationEnabled) {
+    NotificationService.cancelExitReminder();
+    return;
+  }
+
+  final punches = punchesAsync.requireValue;
+  final options = optionsAsync.requireValue;
+  final todayPunches =
+      punches.where((p) => _isSameDay(p.timestamp, today)).toList();
+
+  final result = WorkCalculator.calculateDay(
+    punches: todayPunches,
+    date: today,
+    options: options,
+    settings: settings,
+  );
+
+  NotificationService.scheduleExitReminder(
+    exitTime: result.suggestedExitTime,
+    anticipationMinutes: settings.exitNotificationAnticipationMinutes,
+  );
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

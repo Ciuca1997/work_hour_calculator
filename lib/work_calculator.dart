@@ -32,7 +32,8 @@ class WorkCalculator {
   static Duration truncateSeconds(Duration d) =>
       Duration(minutes: d.inMinutes);
 
-  static Duration calculateWorked(List<Punch> punches) {
+  static Duration calculateWorked(List<Punch> punches,
+      {int? workStartMinutes}) {
     final sorted = _sorted(punches);
     Duration total = Duration.zero;
     Punch? currentEntry;
@@ -41,12 +42,23 @@ class WorkCalculator {
       if (punch.type == PunchType.entrata) {
         currentEntry = punch;
       } else if (punch.type == PunchType.uscita && currentEntry != null) {
-        total += punch.timestamp.difference(currentEntry.timestamp);
+        final effectiveEntry = workStartMinutes != null
+            ? _clampToWorkStart(currentEntry.timestamp, workStartMinutes)
+            : currentEntry.timestamp;
+        final diff = punch.timestamp.difference(effectiveEntry);
+        if (!diff.isNegative) total += diff;
         currentEntry = null;
       }
     }
 
     return truncateSeconds(total);
+  }
+
+  /// Returns [ts] clamped forward to [workStartMinutes] from midnight if earlier.
+  static DateTime _clampToWorkStart(DateTime ts, int workStartMinutes) {
+    final startOfDay = DateTime(ts.year, ts.month, ts.day);
+    final workStart = startOfDay.add(Duration(minutes: workStartMinutes));
+    return ts.isBefore(workStart) ? workStart : ts;
   }
 
   static Duration calculateBreaks(List<Punch> punches) {
@@ -106,7 +118,8 @@ class WorkCalculator {
       );
     }
 
-    final rawWorked = calculateWorked(punches);
+    final rawWorked = calculateWorked(punches,
+        workStartMinutes: settings.workStartMinutes);
     final breaksTaken = calculateBreaks(punches);
     final lunchDeduction = calculateLunchDeduction(
       breaksTaken: breaksTaken,
@@ -163,7 +176,10 @@ class WorkCalculator {
       }
     }
 
-    return lastPunch.timestamp.add(needed + lunchToAdd);
+    final effectiveLastEntry = settings.workStartMinutes != null
+        ? _clampToWorkStart(lastPunch.timestamp, settings.workStartMinutes!)
+        : lastPunch.timestamp;
+    return effectiveLastEntry.add(needed + lunchToAdd);
   }
 
   static List<Punch> _sorted(List<Punch> punches) {

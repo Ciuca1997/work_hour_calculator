@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:work_hour_calculator/notification_service.dart';
 import 'package:work_hour_calculator/providers.dart';
 import 'package:work_hour_calculator/work_settings.dart';
 
@@ -32,6 +33,10 @@ class SettingsScreen extends ConsumerWidget {
             _buildWorkingDaysSection(context, ref, settings),
             const SizedBox(height: 24),
             _buildLunchBreakSection(context, ref, settings),
+            const SizedBox(height: 24),
+            _buildWorkStartSection(context, ref, settings),
+            const SizedBox(height: 24),
+            _buildExitNotificationSection(context, ref, settings),
           ],
         ),
       ),
@@ -240,6 +245,223 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  // ── Work start time ──────────────────────────────────────────────────────────
+
+  Widget _buildWorkStartSection(
+      BuildContext context, WidgetRef ref, WorkSettings settings) {
+    final enabled = settings.workStartMinutes != null;
+    final minutes = settings.workStartMinutes ?? 480; // default 8:00
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    final label =
+        '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Orario minimo di inizio',
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Se entri prima di quest\'orario, il calcolo parte comunque da esso',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text('Abilita orario minimo'),
+                  secondary: const Icon(Icons.schedule),
+                  value: enabled,
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: (v) {
+                    if (v) {
+                      ref.read(settingsProvider.notifier).save(
+                          settings.copyWith(workStartMinutes: 480));
+                    } else {
+                      ref.read(settingsProvider.notifier).save(
+                          settings.copyWith(workStartMinutes: null));
+                    }
+                  },
+                ),
+                if (enabled) ...[
+                  const Divider(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Orario di inizio'),
+                    trailing: Text(
+                      label,
+                      style: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    onTap: () => _pickWorkStartTime(context, ref, settings),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Exit notification ─────────────────────────────────────────────────────────
+
+  Future<void> _toggleExitNotification(BuildContext context, WidgetRef ref,
+      WorkSettings settings, bool enable) async {
+    if (!enable) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(exitNotificationEnabled: false));
+      return;
+    }
+
+    // Check if permission is already granted.
+    final already = await NotificationService.areNotificationsEnabled();
+    if (already) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(exitNotificationEnabled: true));
+      return;
+    }
+
+    // Ask for permission.
+    final granted = await NotificationService.requestPermission();
+    if (granted) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(exitNotificationEnabled: true));
+      return;
+    }
+
+    // Permission denied — show dialog with manual instructions.
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Permesso negato'),
+        content: const Text(
+          'Le notifiche sono disabilitate per questa app.\n\n'
+          'Per abilitarle vai in:\n'
+          'Impostazioni → App → Work Time Manager → Notifiche',
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExitNotificationSection(
+      BuildContext context, WidgetRef ref, WorkSettings settings) {
+    final enabled = settings.exitNotificationEnabled;
+    final anticipation = settings.exitNotificationAnticipationMinutes;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Notifica uscita',
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Ricevi un promemoria quando è ora di timbrare l\'uscita',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text('Abilita notifica'),
+                  secondary: const Icon(Icons.notifications_outlined),
+                  value: enabled,
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: (v) =>
+                      _toggleExitNotification(context, ref, settings, v),
+                ),
+                if (enabled) ...[
+                  const Divider(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Anticipo'),
+                      Text(
+                        anticipation == 0
+                            ? 'All\'orario esatto'
+                            : '$anticipation min prima',
+                        style:
+                            const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: anticipation.toDouble(),
+                    min: 0,
+                    max: 60,
+                    divisions: 12,
+                    label: anticipation == 0
+                        ? 'Esatto'
+                        : '$anticipation min',
+                    onChanged: (v) => ref
+                        .read(settingsProvider.notifier)
+                        .save(settings.copyWith(
+                            exitNotificationAnticipationMinutes: v.round())),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      anticipation == 0
+                          ? 'La notifica arriverà esattamente all\'orario di uscita suggerito'
+                          : 'La notifica arriverà $anticipation minuti prima dell\'orario di uscita suggerito',
+                      style: TextStyle(
+                          color: Colors.grey.shade600, fontSize: 12),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickWorkStartTime(BuildContext context, WidgetRef ref,
+      WorkSettings settings) async {
+    final current = settings.workStartMinutes ?? 480;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+      helpText: 'Seleziona orario minimo di inizio',
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    ref.read(settingsProvider.notifier).save(
+        settings.copyWith(workStartMinutes: picked.hour * 60 + picked.minute));
   }
 
 }

@@ -11,6 +11,16 @@ class WorkSettings {
   /// Minimum lunch break in minutes
   final int minLunchBreakMinutes;
 
+  /// Minimum work start time in minutes from midnight (null = disabled).
+  /// Entry punches before this time are clamped to this time for calculation.
+  final int? workStartMinutes;
+
+  /// Whether exit reminder notifications are enabled.
+  final bool exitNotificationEnabled;
+
+  /// Minutes before the suggested exit time to send the reminder (0 = at exact time).
+  final int exitNotificationAnticipationMinutes;
+
   const WorkSettings({
     this.workMinutesPerDay = const {
       1: 480, // Monday 8h
@@ -28,6 +38,9 @@ class WorkSettings {
       5: true,
     },
     this.minLunchBreakMinutes = 30,
+    this.workStartMinutes,
+    this.exitNotificationEnabled = false,
+    this.exitNotificationAnticipationMinutes = 0,
   });
 
   int workMinutesFor(DateTime date) {
@@ -52,14 +65,25 @@ class WorkSettings {
     Set<int>? workingDays,
     Map<int, bool>? lunchBreakDefaultPerDay,
     int? minLunchBreakMinutes,
+    Object? workStartMinutes = _sentinel,
+    bool? exitNotificationEnabled,
+    int? exitNotificationAnticipationMinutes,
   }) {
     return WorkSettings(
       workMinutesPerDay: workMinutesPerDay ?? this.workMinutesPerDay,
       workingDays: workingDays ?? this.workingDays,
       lunchBreakDefaultPerDay: lunchBreakDefaultPerDay ?? this.lunchBreakDefaultPerDay,
       minLunchBreakMinutes: minLunchBreakMinutes ?? this.minLunchBreakMinutes,
+      workStartMinutes: workStartMinutes == _sentinel
+          ? this.workStartMinutes
+          : workStartMinutes as int?,
+      exitNotificationEnabled: exitNotificationEnabled ?? this.exitNotificationEnabled,
+      exitNotificationAnticipationMinutes: exitNotificationAnticipationMinutes
+          ?? this.exitNotificationAnticipationMinutes,
     );
   }
+
+  static const Object _sentinel = Object();
 
   Map<String, dynamic> toJson() {
     return {
@@ -69,6 +93,9 @@ class WorkSettings {
       'lunchBreakDefaultPerDay':
           lunchBreakDefaultPerDay.map((k, v) => MapEntry(k.toString(), v)),
       'minLunchBreakMinutes': minLunchBreakMinutes,
+      if (workStartMinutes != null) 'workStartMinutes': workStartMinutes,
+      'exitNotificationEnabled': exitNotificationEnabled,
+      'exitNotificationAnticipationMinutes': exitNotificationAnticipationMinutes,
     };
   }
 
@@ -88,6 +115,11 @@ class WorkSettings {
           ) ??
           const {1: true, 2: true, 3: true, 4: true, 5: true},
       minLunchBreakMinutes: json['minLunchBreakMinutes'] as int? ?? 30,
+      workStartMinutes: json['workStartMinutes'] as int?,
+      exitNotificationEnabled:
+          json['exitNotificationEnabled'] as bool? ?? false,
+      exitNotificationAnticipationMinutes:
+          json['exitNotificationAnticipationMinutes'] as int? ?? 0,
     );
   }
 }
