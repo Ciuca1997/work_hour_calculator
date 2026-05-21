@@ -176,6 +176,48 @@ final exitNotificationSchedulerProvider = Provider<void>((ref) {
   );
 });
 
+// ── Punch reminder scheduler ──────────────────────────────────────────────────
+
+/// Watches today's punches + settings and keeps the punch reminder in sync.
+/// Fires [punchReminderDelayMinutes] after [workStartMinutes] (or the start of
+/// the first working-day shift) if no entry punch exists yet.
+/// Must be listened to from a widget (e.g. HomeScreen initState).
+final punchReminderSchedulerProvider = Provider<void>((ref) {
+  final today = _dateOnly(DateTime.now());
+  final settingsAsync = ref.watch(settingsProvider);
+  final punchesAsync = ref.watch(punchesProvider);
+  final optionsAsync = ref.watch(dayOptionsProvider(today));
+
+  if (!settingsAsync.hasValue || !punchesAsync.hasValue || !optionsAsync.hasValue) return;
+
+  final settings = settingsAsync.requireValue;
+  final options = optionsAsync.requireValue;
+
+  if (!settings.punchReminderEnabled ||
+      !settings.isWorkingDay(today) ||
+      options.holiday ||
+      options.smartWorking) {
+    NotificationService.cancelPunchReminder();
+    return;
+  }
+
+  final punches = punchesAsync.requireValue;
+  final todayPunches =
+      punches.where((p) => _isSameDay(p.timestamp, today)).toList();
+
+  final hasEntry = todayPunches.any((p) => p.type == PunchType.entrata);
+  if (hasEntry) {
+    NotificationService.cancelPunchReminder();
+    return;
+  }
+
+  final baseMinutes = settings.workStartMinutes ?? 0;
+  final notifyAt = DateTime(today.year, today.month, today.day)
+      .add(Duration(minutes: baseMinutes + settings.punchReminderDelayMinutes));
+
+  NotificationService.schedulePunchReminder(notifyAt: notifyAt);
+});
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);

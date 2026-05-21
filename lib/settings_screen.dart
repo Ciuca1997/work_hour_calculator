@@ -289,8 +289,12 @@ class SettingsScreen extends ConsumerWidget {
                       ref.read(settingsProvider.notifier).save(
                           settings.copyWith(workStartMinutes: 480));
                     } else {
+                      // Disabling work start also disables punch reminder.
                       ref.read(settingsProvider.notifier).save(
-                          settings.copyWith(workStartMinutes: null));
+                          settings.copyWith(
+                            workStartMinutes: null,
+                            punchReminderEnabled: false,
+                          ));
                     }
                   },
                 ),
@@ -306,6 +310,49 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     onTap: () => _pickWorkStartTime(context, ref, settings),
                   ),
+                  const Divider(height: 8),
+                  SwitchListTile(
+                    title: const Text('Promemoria timbratura'),
+                    subtitle: const Text(
+                        'Avvisa se non hai ancora timbrato l\'entrata'),
+                    secondary: const Icon(Icons.alarm),
+                    value: settings.punchReminderEnabled,
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (v) =>
+                        _togglePunchReminder(context, ref, settings, v),
+                  ),
+                  if (settings.punchReminderEnabled) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Ritardo'),
+                        Text(
+                          '${settings.punchReminderDelayMinutes} min dopo $label',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: settings.punchReminderDelayMinutes.toDouble(),
+                      min: 0,
+                      max: 120,
+                      divisions: 24,
+                      label: '${settings.punchReminderDelayMinutes} min',
+                      onChanged: (v) => ref
+                          .read(settingsProvider.notifier)
+                          .save(settings.copyWith(
+                              punchReminderDelayMinutes: v.round())),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Il promemoria scatterà ${settings.punchReminderDelayMinutes} min dopo le $label',
+                        style: TextStyle(
+                            color: Colors.grey.shade600, fontSize: 12),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -444,6 +491,53 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+
+  // ── Punch reminder ───────────────────────────────────────────────────────────
+
+  Future<void> _togglePunchReminder(BuildContext context, WidgetRef ref,
+      WorkSettings settings, bool enable) async {
+    if (!enable) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(punchReminderEnabled: false));
+      return;
+    }
+
+    final already = await NotificationService.areNotificationsEnabled();
+    if (already) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(punchReminderEnabled: true));
+      return;
+    }
+
+    final granted = await NotificationService.requestPermission();
+    if (granted) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(settings.copyWith(punchReminderEnabled: true));
+      return;
+    }
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Permesso negato'),
+        content: const Text(
+          'Le notifiche sono disabilitate per questa app.\n\n'
+          'Per abilitarle vai in:\n'
+          'Impostazioni → App → Work Time Manager → Notifiche',
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     );
   }
 

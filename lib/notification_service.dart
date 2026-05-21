@@ -5,8 +5,11 @@ import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
   static const _exitNotificationId = 1;
+  static const _punchReminderNotificationId = 2;
   static const _channelId = 'exit_reminder';
   static const _channelName = 'Promemoria uscita';
+  static const _punchChannelId = 'punch_reminder';
+  static const _punchChannelName = 'Promemoria timbratura';
 
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
@@ -79,5 +82,39 @@ class NotificationService {
 
   static Future<void> cancelExitReminder() async {
     await _plugin.cancel(_exitNotificationId);
+  }
+
+  /// Schedules a punch reminder for [notifyAt].
+  /// Fires if the user hasn't clocked in by that time.
+  /// Cancels any existing reminder if [notifyAt] is null or already passed.
+  static Future<void> schedulePunchReminder({
+    required DateTime? notifyAt,
+  }) async {
+    await cancelPunchReminder();
+    if (notifyAt == null) return;
+    if (notifyAt.isBefore(DateTime.now())) return;
+
+    await _plugin.zonedSchedule(
+      _punchReminderNotificationId,
+      'Promemoria timbratura',
+      'Non hai ancora timbrato l\'entrata',
+      tz.TZDateTime.from(notifyAt, tz.local),
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _punchChannelId,
+          _punchChannelName,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@mipmap/ic_launcher',
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  static Future<void> cancelPunchReminder() async {
+    await _plugin.cancel(_punchReminderNotificationId);
   }
 }

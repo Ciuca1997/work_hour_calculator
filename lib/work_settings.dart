@@ -21,6 +21,12 @@ class WorkSettings {
   /// Minutes before the suggested exit time to send the reminder (0 = at exact time).
   final int exitNotificationAnticipationMinutes;
 
+  /// Whether the punch reminder notification is enabled.
+  final bool punchReminderEnabled;
+
+  /// Minutes after the work start time before sending the punch reminder.
+  final int punchReminderDelayMinutes;
+
   const WorkSettings({
     this.workMinutesPerDay = const {
       1: 480, // Monday 8h
@@ -41,6 +47,8 @@ class WorkSettings {
     this.workStartMinutes,
     this.exitNotificationEnabled = false,
     this.exitNotificationAnticipationMinutes = 0,
+    this.punchReminderEnabled = false,
+    this.punchReminderDelayMinutes = 30,
   });
 
   int workMinutesFor(DateTime date) {
@@ -68,6 +76,8 @@ class WorkSettings {
     Object? workStartMinutes = _sentinel,
     bool? exitNotificationEnabled,
     int? exitNotificationAnticipationMinutes,
+    bool? punchReminderEnabled,
+    int? punchReminderDelayMinutes,
   }) {
     return WorkSettings(
       workMinutesPerDay: workMinutesPerDay ?? this.workMinutesPerDay,
@@ -80,6 +90,8 @@ class WorkSettings {
       exitNotificationEnabled: exitNotificationEnabled ?? this.exitNotificationEnabled,
       exitNotificationAnticipationMinutes: exitNotificationAnticipationMinutes
           ?? this.exitNotificationAnticipationMinutes,
+      punchReminderEnabled: punchReminderEnabled ?? this.punchReminderEnabled,
+      punchReminderDelayMinutes: punchReminderDelayMinutes ?? this.punchReminderDelayMinutes,
     );
   }
 
@@ -96,6 +108,8 @@ class WorkSettings {
       if (workStartMinutes != null) 'workStartMinutes': workStartMinutes,
       'exitNotificationEnabled': exitNotificationEnabled,
       'exitNotificationAnticipationMinutes': exitNotificationAnticipationMinutes,
+      'punchReminderEnabled': punchReminderEnabled,
+      'punchReminderDelayMinutes': punchReminderDelayMinutes,
     };
   }
 
@@ -120,6 +134,10 @@ class WorkSettings {
           json['exitNotificationEnabled'] as bool? ?? false,
       exitNotificationAnticipationMinutes:
           json['exitNotificationAnticipationMinutes'] as int? ?? 0,
+      punchReminderEnabled:
+          json['punchReminderEnabled'] as bool? ?? false,
+      punchReminderDelayMinutes:
+          json['punchReminderDelayMinutes'] as int? ?? 30,
     );
   }
 }

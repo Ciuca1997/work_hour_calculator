@@ -73,7 +73,11 @@ class DataScreen extends ConsumerWidget {
       return;
     }
     final csv = ref.read(punchStorageProvider).exportToCsv(punches);
-    final file = File('${Directory.systemTemp.path}/timbrature.csv');
+    final now = DateTime.now();
+    final ts =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}'
+        '_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+    final file = File('${Directory.systemTemp.path}/timbrature_$ts.csv');
     await file.writeAsString(csv);
     await Share.shareXFiles([XFile(file.path)]);
   }

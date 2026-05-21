@@ -54,42 +54,95 @@ class PunchStorageService {
 
   String exportToCsv(List<Punch> punches) {
     final buffer = StringBuffer();
-    buffer.writeln('id,type,timestamp,note');
+    // UTF-8 BOM so Excel opens it correctly without garbled characters.
+    buffer.write('﻿');
+    buffer.writeln('ID;Tipo;Data;Ora;Note');
     for (final punch in punches) {
-      final note = punch.note?.replaceAll('"', '""') ?? '';
-      buffer.writeln(
-        '${punch.id},${punch.type.name},${punch.timestamp.toIso8601String()},"$note"',
-      );
+      final ts = punch.timestamp;
+      final date =
+          '${ts.day.toString().padLeft(2, '0')}/${ts.month.toString().padLeft(2, '0')}/${ts.year}';
+      final time =
+          '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}';
+      final tipo = punch.type == PunchType.entrata ? 'Entrata' : 'Uscita';
+      final note = _escapeCsvField(punch.note ?? '');
+      buffer.writeln('${punch.id};$tipo;$date;$time;$note');
     }
     return buffer.toString();
   }
 
+  static String _escapeCsvField(String value) {
+    if (value.contains(';') || value.contains('"') || value.contains('\n')) {
+      return '"${value.replaceAll('"', '""')}"';
+    }
+    return value;
+  }
+
   List<Punch> parseCsv(String csvContent) {
-    final lines = const LineSplitter().convert(csvContent);
+    // Strip UTF-8 BOM if present.
+    final content = csvContent.startsWith('﻿')
+        ? csvContent.substring(1)
+        : csvContent;
+
+    final lines = const LineSplitter().convert(content);
     if (lines.isEmpty) return [];
 
-    // Skip header row
+    final header = lines.first;
+    // Detect separator: new format uses ';', legacy used ','.
+    final separator = header.contains(';') ? ';' : ',';
+    final isNewFormat = separator == ';';
+
     final dataLines = lines.skip(1).where((line) => line.trim().isNotEmpty);
 
     final punches = <Punch>[];
     for (final line in dataLines) {
-      final fields = _parseCsvLine(line);
+      final fields = _parseCsvLine(line, separator: separator);
       if (fields.length < 3) continue;
 
-      punches.add(Punch(
-        id: fields[0],
-        type: PunchType.values.firstWhere(
-          (e) => e.name == fields[1],
-          orElse: () => PunchType.entrata,
-        ),
-        timestamp: DateTime.parse(fields[2]),
-        note: fields.length > 3 && fields[3].isNotEmpty ? fields[3] : null,
-      ));
+      try {
+        final DateTime timestamp;
+        PunchType type;
+
+        if (isNewFormat) {
+          // New format: ID;Tipo;Data(dd/MM/yyyy);Ora(HH:mm);Note
+          if (fields.length < 4) continue;
+          final parts = fields[2].split('/');
+          final timeParts = fields[3].split(':');
+          timestamp = DateTime(
+            int.parse(parts[2]),
+            int.parse(parts[1]),
+            int.parse(parts[0]),
+            int.parse(timeParts[0]),
+            int.parse(timeParts[1]),
+          );
+          type = fields[1].toLowerCase() == 'entrata'
+              ? PunchType.entrata
+              : PunchType.uscita;
+        } else {
+          // Legacy format: id,type(name),timestamp(ISO),note
+          timestamp = DateTime.parse(fields[2]);
+          type = PunchType.values.firstWhere(
+            (e) => e.name == fields[1],
+            orElse: () => PunchType.entrata,
+          );
+        }
+
+        punches.add(Punch(
+          id: fields[0],
+          type: type,
+          timestamp: timestamp,
+          note: fields.length > (isNewFormat ? 4 : 3) &&
+                  fields[isNewFormat ? 4 : 3].isNotEmpty
+              ? fields[isNewFormat ? 4 : 3]
+              : null,
+        ));
+      } catch (_) {
+        continue;
+      }
     }
     return punches;
   }
 
-  List<String> _parseCsvLine(String line) {
+  List<String> _parseCsvLine(String line, {String separator = ','}) {
     final fields = <String>[];
     var current = StringBuffer();
     var inQuotes = false;
@@ -110,9 +163,10 @@ class PunchStorageService {
       } else {
         if (char == '"') {
           inQuotes = true;
-        } else if (char == ',') {
+        } else if (line.startsWith(separator, i)) {
           fields.add(current.toString());
           current = StringBuffer();
+          i += separator.length - 1;
         } else {
           current.write(char);
         }

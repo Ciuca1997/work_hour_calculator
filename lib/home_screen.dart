@@ -52,6 +52,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     // Keep the exit notification in sync whenever punches/settings change.
     ref.listenManual(exitNotificationSchedulerProvider, (prev, next) {});
+    // Keep the punch reminder in sync.
+    ref.listenManual(punchReminderSchedulerProvider, (prev, next) {});
   }
 
   @override
