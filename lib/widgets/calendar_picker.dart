@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:table_calendar/table_calendar.dart';
-import 'package:work_hour_calculator/providers.dart';
-import 'package:work_hour_calculator/work_calculator.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
+import 'package:work_hour_calculator/logic/work_calculator.dart';
 
 // ── Day status ────────────────────────────────────────────────────────────────
 
@@ -128,7 +128,6 @@ class _CalendarPickerSheetState extends ConsumerState<CalendarPickerSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Handle bar
             Container(
               width: 40,
               height: 4,

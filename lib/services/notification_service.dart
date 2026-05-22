@@ -39,7 +39,6 @@ class NotificationService {
     return await impl?.requestNotificationsPermission() ?? false;
   }
 
-
   /// Schedules (or reschedules) the exit reminder for today.
   /// [exitTime] is the suggested exit time; [anticipationMinutes] is how many
   /// minutes before [exitTime] the notification should fire (0 = at exact time).
@@ -71,7 +70,7 @@ class NotificationService {
           _channelName,
           importance: Importance.high,
           priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
+          icon: 'ic_notification',
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -105,7 +104,7 @@ class NotificationService {
           _punchChannelName,
           importance: Importance.high,
           priority: Priority.high,
-          icon: '@mipmap/ic_launcher',
+          icon: 'ic_notification',
         ),
       ),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,

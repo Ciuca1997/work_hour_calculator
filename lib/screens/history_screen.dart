@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/providers.dart';
-import 'package:work_hour_calculator/punch.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
 
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});

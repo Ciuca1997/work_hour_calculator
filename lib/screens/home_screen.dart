@@ -4,16 +4,16 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/providers.dart';
-import 'package:work_hour_calculator/punch.dart';
-import 'package:work_hour_calculator/work_calculator.dart';
-import 'package:work_hour_calculator/work_settings.dart';
-import 'calendar_picker.dart';
-import 'data_screen.dart';
-import 'history_screen.dart';
-import 'settings_screen.dart';
-import 'stats_screen.dart';
+import 'package:work_hour_calculator/models/day_options.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
+import 'package:work_hour_calculator/logic/work_calculator.dart';
+import 'package:work_hour_calculator/widgets/calendar_picker.dart';
+import 'package:work_hour_calculator/screens/data_screen.dart';
+import 'package:work_hour_calculator/screens/history_screen.dart';
+import 'package:work_hour_calculator/screens/settings_screen.dart';
+import 'package:work_hour_calculator/screens/stats_screen.dart';
 
 enum _DayMode { holiday, smartWorking, nonWorkingDay, normal }
 
@@ -230,8 +230,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final index = dayPunches.indexOf(punch);
     final isToday = _isSameDay(punch.timestamp, DateTime.now());
 
-    // Il minimo è la timbratura precedente, il massimo è quella successiva
-    // (o adesso se è oggi e siamo all'ultima)
     final TimeOfDay? minTime = index > 0
         ? TimeOfDay(
             hour: dayPunches[index - 1].timestamp.hour,
@@ -263,8 +261,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final updated = Punch(
         id: punch.id, type: punch.type, timestamp: newTimestamp, note: punch.note);
 
-    await ref.read(punchesProvider.notifier).delete(punch.id);
-    await ref.read(punchesProvider.notifier).add(updated);
+    await ref.read(punchesProvider.notifier).editPunch(updated);
   }
 
   // ── Day options ─────────────────────────────────────────────────────────────
@@ -575,7 +572,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.read(selectedDayProvider.notifier).state =
         _nearestWorkingDay(settings);
   }
-
 
   Widget _buildDaySelector({
     required DateTime day,

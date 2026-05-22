@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/providers.dart';
-import 'package:work_hour_calculator/punch.dart';
-import 'package:work_hour_calculator/work_calculator.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
+import 'package:work_hour_calculator/logic/work_calculator.dart';
 
 // ── Data models ───────────────────────────────────────────────────────────────
 
@@ -109,7 +109,6 @@ final _statsDataProvider =
 
       if (!settings.isWorkingDay(day)) continue;
 
-      // Giorni festivi: li mostriamo nella lista ma non nei totali
       if (opts.holiday) {
         if (!day.isAfter(today)) {
           days.add(_DayStats(
@@ -530,7 +529,6 @@ class _StatsScreenState extends ConsumerState<StatsScreen>
     );
   }
 
-  // Returns (color, label) for a duration difference.
   (Color, String) _diffLabel(
     Duration diff, {
     String? overtime,

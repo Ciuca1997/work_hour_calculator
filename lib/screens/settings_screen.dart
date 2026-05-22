@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/notification_service.dart';
-import 'package:work_hour_calculator/providers.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
+import 'package:work_hour_calculator/services/notification_service.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -252,7 +252,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget _buildWorkStartSection(
       BuildContext context, WidgetRef ref, WorkSettings settings) {
     final enabled = settings.workStartMinutes != null;
-    final minutes = settings.workStartMinutes ?? 480; // default 8:00
+    final minutes = settings.workStartMinutes ?? 480;
     final h = minutes ~/ 60;
     final m = minutes % 60;
     final label =
@@ -373,7 +373,6 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    // Check if permission is already granted.
     final already = await NotificationService.areNotificationsEnabled();
     if (already) {
       ref
@@ -382,7 +381,6 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    // Ask for permission.
     final granted = await NotificationService.requestPermission();
     if (granted) {
       ref
@@ -391,7 +389,6 @@ class SettingsScreen extends ConsumerWidget {
       return;
     }
 
-    // Permission denied — show dialog with manual instructions.
     if (!context.mounted) return;
     await showDialog<void>(
       context: context,
@@ -557,7 +554,6 @@ class SettingsScreen extends ConsumerWidget {
     ref.read(settingsProvider.notifier).save(
         settings.copyWith(workStartMinutes: picked.hour * 60 + picked.minute));
   }
-
 }
 
 // ── HoursPickerDialog ─────────────────────────────────────────────────────────

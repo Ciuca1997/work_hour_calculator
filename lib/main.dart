@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/home_screen.dart';
-import 'package:work_hour_calculator/notification_service.dart';
+import 'package:work_hour_calculator/screens/home_screen.dart';
+import 'package:work_hour_calculator/services/notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

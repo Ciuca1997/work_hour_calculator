@@ -3,7 +3,12 @@
     "allow": [
       "Bash(flutter pub *)",
       "Bash(flutter analyze *)",
-      "Bash(echo \"EXIT:$?\")"
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(git pull *)",
+      "Bash(git -C \"c:/Users/qwzr6896/OneDrive - Lottomatica Italia Servizi SPA/Documenti/Projects/Work Hour Calculator/work_hour_calculator\" log --oneline -5)",
+      "Bash(flutter --version)",
+      "Read(//c/SDK/flutter/bin/cache/**)",
+      "Bash(attrib \"C:/SDK/flutter/bin/cache/engine.realm\")"
     ]
   }
 }

@@ -4,7 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:work_hour_calculator/providers.dart';
+import 'package:work_hour_calculator/providers/providers.dart';
 
 class DataScreen extends ConsumerWidget {
   const DataScreen({super.key});

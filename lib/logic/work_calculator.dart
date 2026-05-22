@@ -1,6 +1,6 @@
-import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/punch.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/day_options.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
 
 class DayResult {
   final Duration worked;
@@ -118,9 +118,10 @@ class WorkCalculator {
       );
     }
 
-    final rawWorked = calculateWorked(punches,
+    final sorted = _sorted(punches);
+    final rawWorked = calculateWorked(sorted,
         workStartMinutes: settings.workStartMinutes);
-    final breaksTaken = calculateBreaks(punches);
+    final breaksTaken = calculateBreaks(sorted);
     final lunchDeduction = calculateLunchDeduction(
       breaksTaken: breaksTaken,
       options: options,
@@ -130,7 +131,7 @@ class WorkCalculator {
     final worked = net.isNegative ? Duration.zero : net;
 
     final suggestedExit = _suggestedExitTime(
-      punches: punches,
+      punches: sorted,
       date: date,
       options: options,
       settings: settings,

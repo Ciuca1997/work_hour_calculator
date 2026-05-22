@@ -1,50 +1,53 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:work_hour_calculator/punch.dart';
+import 'package:work_hour_calculator/models/punch.dart';
 
 class PunchStorageService {
   static const String _storageKey = 'punches';
 
-    Future<List<Punch>> getPunches() async {
+  Future<List<Punch>> getPunches() async {
     final prefs = await SharedPreferences.getInstance();
+    return _loadFrom(prefs);
+  }
+
+  Future<List<Punch>> _loadFrom(SharedPreferences prefs) async {
     final rawData = prefs.getString(_storageKey);
-
-    if (rawData == null) {
-      return [];
-    }
-
+    if (rawData == null) return [];
     final List<dynamic> decoded = jsonDecode(rawData);
-
     return decoded
         .map((item) => Punch.fromJson(Map<String, dynamic>.from(item)))
         .toList();
   }
 
+  Future<void> _saveTo(SharedPreferences prefs, List<Punch> punches) async {
+    await prefs.setString(
+      _storageKey,
+      jsonEncode(punches.map((p) => p.toJson()).toList()),
+    );
+  }
+
   Future<void> savePunch(Punch punch) async {
     final prefs = await SharedPreferences.getInstance();
-
-    final punches = await getPunches();
+    final punches = await _loadFrom(prefs);
     punches.add(punch);
-
-    final encoded = jsonEncode(
-      punches.map((punch) => punch.toJson()).toList(),
-    );
-
-    await prefs.setString(_storageKey, encoded);
+    await _saveTo(prefs, punches);
   }
 
   Future<void> deletePunch(String id) async {
     final prefs = await SharedPreferences.getInstance();
+    final punches = await _loadFrom(prefs);
+    punches.removeWhere((p) => p.id == id);
+    await _saveTo(prefs, punches);
+  }
 
-    final punches = await getPunches();
-    punches.removeWhere((punch) => punch.id == id);
-
-    final encoded = jsonEncode(
-      punches.map((punch) => punch.toJson()).toList(),
-    );
-
-    await prefs.setString(_storageKey, encoded);
+  Future<void> updatePunch(Punch updated) async {
+    final prefs = await SharedPreferences.getInstance();
+    final punches = await _loadFrom(prefs);
+    final index = punches.indexWhere((p) => p.id == updated.id);
+    if (index == -1) return;
+    punches[index] = updated;
+    await _saveTo(prefs, punches);
   }
 
   Future<void> clearAll() async {
@@ -178,12 +181,11 @@ class PunchStorageService {
 
   Future<void> importPunches(List<Punch> newPunches, {bool replace = false}) async {
     final prefs = await SharedPreferences.getInstance();
-
     List<Punch> punches;
     if (replace) {
       punches = newPunches;
     } else {
-      punches = await getPunches();
+      punches = await _loadFrom(prefs);
       final existingIds = punches.map((p) => p.id).toSet();
       for (final punch in newPunches) {
         if (!existingIds.contains(punch.id)) {
@@ -191,11 +193,6 @@ class PunchStorageService {
         }
       }
     }
-
-    final encoded = jsonEncode(
-      punches.map((punch) => punch.toJson()).toList(),
-    );
-
-    await prefs.setString(_storageKey, encoded);
+    await _saveTo(prefs, punches);
   }
 }

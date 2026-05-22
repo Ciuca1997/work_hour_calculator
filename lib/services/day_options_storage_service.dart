@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/day_options.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
 
 class DayOptionsStorageService {
   static const String _storageKey = 'day_options';

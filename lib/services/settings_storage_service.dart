@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
 
 class SettingsStorageService {
   static const String _storageKey = 'work_settings';

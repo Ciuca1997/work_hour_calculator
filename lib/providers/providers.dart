@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/day_options_storage_service.dart';
-import 'package:work_hour_calculator/notification_service.dart';
-import 'package:work_hour_calculator/punch.dart';
-import 'package:work_hour_calculator/punch_storage_service.dart';
-import 'package:work_hour_calculator/settings_storage_service.dart';
-import 'package:work_hour_calculator/work_calculator.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/day_options.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
+import 'package:work_hour_calculator/services/day_options_storage_service.dart';
+import 'package:work_hour_calculator/services/notification_service.dart';
+import 'package:work_hour_calculator/services/punch_storage_service.dart';
+import 'package:work_hour_calculator/services/settings_storage_service.dart';
+import 'package:work_hour_calculator/logic/work_calculator.dart';
 
 // ── Services ─────────────────────────────────────────────────────────────────
 
@@ -55,6 +55,11 @@ class PunchesNotifier extends AsyncNotifier<List<Punch>> {
 
   Future<void> delete(String id) async {
     await ref.read(punchStorageProvider).deletePunch(id);
+    ref.invalidateSelf();
+  }
+
+  Future<void> editPunch(Punch updated) async {
+    await ref.read(punchStorageProvider).updatePunch(updated);
     ref.invalidateSelf();
   }
 
@@ -139,8 +144,6 @@ final selectedDayResultProvider = Provider<AsyncValue<DayResult>>((ref) {
 
 // ── Exit notification scheduler ───────────────────────────────────────────────
 
-/// Watches today's DayResult + settings and keeps the exit notification in sync.
-/// Must be listened to (e.g. via ProviderScope override or ref.listen in a widget).
 final exitNotificationSchedulerProvider = Provider<void>((ref) {
   final today = _dateOnly(DateTime.now());
   final settingsAsync = ref.watch(settingsProvider);
@@ -178,10 +181,6 @@ final exitNotificationSchedulerProvider = Provider<void>((ref) {
 
 // ── Punch reminder scheduler ──────────────────────────────────────────────────
 
-/// Watches today's punches + settings and keeps the punch reminder in sync.
-/// Fires [punchReminderDelayMinutes] after [workStartMinutes] (or the start of
-/// the first working-day shift) if no entry punch exists yet.
-/// Must be listened to from a widget (e.g. HomeScreen initState).
 final punchReminderSchedulerProvider = Provider<void>((ref) {
   final today = _dateOnly(DateTime.now());
   final settingsAsync = ref.watch(settingsProvider);
@@ -193,10 +192,7 @@ final punchReminderSchedulerProvider = Provider<void>((ref) {
   final settings = settingsAsync.requireValue;
   final options = optionsAsync.requireValue;
 
-  if (!settings.punchReminderEnabled ||
-      !settings.isWorkingDay(today) ||
-      options.holiday ||
-      options.smartWorking) {
+  if (!settings.punchReminderEnabled || settings.workStartMinutes == null) {
     NotificationService.cancelPunchReminder();
     return;
   }
@@ -204,16 +200,33 @@ final punchReminderSchedulerProvider = Provider<void>((ref) {
   final punches = punchesAsync.requireValue;
   final todayPunches =
       punches.where((p) => _isSameDay(p.timestamp, today)).toList();
+  final hasEntryToday = todayPunches.any((p) => p.type == PunchType.entrata);
 
-  final hasEntry = todayPunches.any((p) => p.type == PunchType.entrata);
-  if (hasEntry) {
-    NotificationService.cancelPunchReminder();
-    return;
+  final baseMinutes = settings.workStartMinutes!;
+  final delay = settings.punchReminderDelayMinutes;
+  final now = DateTime.now();
+
+  DateTime? notifyAt;
+
+  if (!hasEntryToday &&
+      settings.isWorkingDay(today) &&
+      !options.holiday &&
+      !options.smartWorking) {
+    final candidate = today.add(Duration(minutes: baseMinutes + delay));
+    if (candidate.isAfter(now)) {
+      notifyAt = candidate;
+    }
   }
 
-  final baseMinutes = settings.workStartMinutes ?? 0;
-  final notifyAt = DateTime(today.year, today.month, today.day)
-      .add(Duration(minutes: baseMinutes + settings.punchReminderDelayMinutes));
+  if (notifyAt == null) {
+    for (int i = 1; i <= 7; i++) {
+      final nextDay = today.add(Duration(days: i));
+      if (settings.isWorkingDay(nextDay)) {
+        notifyAt = nextDay.add(Duration(minutes: baseMinutes + delay));
+        break;
+      }
+    }
+  }
 
   NotificationService.schedulePunchReminder(notifyAt: notifyAt);
 });
