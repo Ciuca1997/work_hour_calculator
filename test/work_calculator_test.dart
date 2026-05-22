@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:work_hour_calculator/day_options.dart';
-import 'package:work_hour_calculator/punch.dart';
-import 'package:work_hour_calculator/work_calculator.dart';
-import 'package:work_hour_calculator/work_settings.dart';
+import 'package:work_hour_calculator/models/day_options.dart';
+import 'package:work_hour_calculator/models/punch.dart';
+import 'package:work_hour_calculator/logic/work_calculator.dart';
+import 'package:work_hour_calculator/models/work_settings.dart';
 
 // Default settings: Mon-Fri 8h, lunch min 30min
 const _settings = WorkSettings();

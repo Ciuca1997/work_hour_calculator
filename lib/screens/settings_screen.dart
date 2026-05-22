@@ -327,7 +327,9 @@ class SettingsScreen extends ConsumerWidget {
                       children: [
                         const Text('Ritardo'),
                         Text(
-                          '${settings.punchReminderDelayMinutes} min dopo $label',
+                          settings.punchReminderDelayMinutes == 0
+                              ? 'All\'orario esatto($label)'
+                              : '${settings.punchReminderDelayMinutes} min dopo $label',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ],
