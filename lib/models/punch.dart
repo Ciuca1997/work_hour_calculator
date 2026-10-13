@@ -1,3 +1,5 @@
+import 'package:work_hour_calculator/utils/date_utils.dart';
+
 enum PunchType {
   entrata,
   uscita,
@@ -9,12 +11,14 @@ class Punch {
   final DateTime timestamp;
   final String? note;
 
+  // Il timestamp è troncato al minuto: i secondi del badge non sono
+  // significativi e sommando le differenze falsavano il totale di ±1 minuto.
   Punch({
     required this.id,
     required this.type,
-    required this.timestamp,
+    required DateTime timestamp,
     this.note,
-  });
+  }) : timestamp = minutePrecision(timestamp);
 
   Map<String, dynamic> toJson() {
     return {

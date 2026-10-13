@@ -7,6 +7,7 @@ import 'package:work_hour_calculator/services/notification_service.dart';
 import 'package:work_hour_calculator/services/punch_storage_service.dart';
 import 'package:work_hour_calculator/services/settings_storage_service.dart';
 import 'package:work_hour_calculator/logic/work_calculator.dart';
+import 'package:work_hour_calculator/utils/date_utils.dart';
 
 // ── Services ─────────────────────────────────────────────────────────────────
 
@@ -81,7 +82,7 @@ final punchesProvider =
 // ── Selected day ──────────────────────────────────────────────────────────────
 
 final selectedDayProvider = StateProvider<DateTime>((ref) {
-  return _dateOnly(DateTime.now());
+  return dateOnly(DateTime.now());
 });
 
 // ── Day options ───────────────────────────────────────────────────────────────
@@ -132,7 +133,7 @@ final selectedDayResultProvider = Provider<AsyncValue<DayResult>>((ref) {
   final options = optionsAsync.requireValue;
 
   final dayPunches =
-      punches.where((p) => _isSameDay(p.timestamp, day)).toList();
+      punches.where((p) => isSameDay(p.timestamp, day)).toList();
 
   return AsyncData(WorkCalculator.calculateDay(
     punches: dayPunches,
@@ -145,7 +146,7 @@ final selectedDayResultProvider = Provider<AsyncValue<DayResult>>((ref) {
 // ── Exit notification scheduler ───────────────────────────────────────────────
 
 final exitNotificationSchedulerProvider = Provider<void>((ref) {
-  final today = _dateOnly(DateTime.now());
+  final today = dateOnly(DateTime.now());
   final settingsAsync = ref.watch(settingsProvider);
   final punchesAsync = ref.watch(punchesProvider);
   final optionsAsync = ref.watch(dayOptionsProvider(today));
@@ -164,7 +165,7 @@ final exitNotificationSchedulerProvider = Provider<void>((ref) {
   final punches = punchesAsync.requireValue;
   final options = optionsAsync.requireValue;
   final todayPunches =
-      punches.where((p) => _isSameDay(p.timestamp, today)).toList();
+      punches.where((p) => isSameDay(p.timestamp, today)).toList();
 
   final result = WorkCalculator.calculateDay(
     punches: todayPunches,
@@ -182,7 +183,7 @@ final exitNotificationSchedulerProvider = Provider<void>((ref) {
 // ── Punch reminder scheduler ──────────────────────────────────────────────────
 
 final punchReminderSchedulerProvider = Provider<void>((ref) {
-  final today = _dateOnly(DateTime.now());
+  final today = dateOnly(DateTime.now());
   final settingsAsync = ref.watch(settingsProvider);
   final punchesAsync = ref.watch(punchesProvider);
   final optionsAsync = ref.watch(dayOptionsProvider(today));
@@ -199,7 +200,7 @@ final punchReminderSchedulerProvider = Provider<void>((ref) {
 
   final punches = punchesAsync.requireValue;
   final todayPunches =
-      punches.where((p) => _isSameDay(p.timestamp, today)).toList();
+      punches.where((p) => isSameDay(p.timestamp, today)).toList();
   final hasEntryToday = todayPunches.any((p) => p.type == PunchType.entrata);
 
   final baseMinutes = settings.workStartMinutes!;
@@ -230,10 +231,3 @@ final punchReminderSchedulerProvider = Provider<void>((ref) {
 
   NotificationService.schedulePunchReminder(notifyAt: notifyAt);
 });
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-DateTime _dateOnly(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
-
-bool _isSameDay(DateTime a, DateTime b) =>
-    a.year == b.year && a.month == b.month && a.day == b.day;

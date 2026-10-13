@@ -48,6 +48,22 @@ void main() {
       expect(WorkCalculator.calculateWorked(punches),
           const Duration(hours: 8));
     });
+
+    test('i secondi sull\'entrata non sottraggono un minuto', () {
+      final punches = [
+        _entry(DateTime(2024, 1, 15, 9, 0, 45)),
+        _exit(DateTime(2024, 1, 15, 17, 0, 10)),
+      ];
+      expect(WorkCalculator.calculateWorked(punches),
+          const Duration(hours: 8));
+    });
+  });
+
+  group('Punch', () {
+    test('il timestamp viene troncato al minuto', () {
+      final punch = _entry(DateTime(2024, 1, 15, 9, 30, 45, 123));
+      expect(punch.timestamp, DateTime(2024, 1, 15, 9, 30));
+    });
   });
 
   group('WorkCalculator.calculateBreaks', () {
